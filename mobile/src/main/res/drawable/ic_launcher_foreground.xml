@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:pathData="M54,18v7" android:strokeColor="#E07A2B" android:strokeWidth="4" android:strokeLineCap="round" />
+    <path android:pathData="M54,83v7" android:strokeColor="#E07A2B" android:strokeWidth="4" android:strokeLineCap="round" />
+    <path android:pathData="M18,54h7" android:strokeColor="#E07A2B" android:strokeWidth="4" android:strokeLineCap="round" />
+    <path android:pathData="M83,54h7" android:strokeColor="#E07A2B" android:strokeWidth="4" android:strokeLineCap="round" />
+    <path android:pathData="M29,29l5,5" android:strokeColor="#E07A2B" android:strokeWidth="4" android:strokeLineCap="round" />
+    <path android:pathData="M74,74l5,5" android:strokeColor="#E07A2B" android:strokeWidth="4" android:strokeLineCap="round" />
+    <path android:pathData="M79,29l-5,5" android:strokeColor="#E07A2B" android:strokeWidth="4" android:strokeLineCap="round" />
+    <path android:pathData="M34,74l-5,5" android:strokeColor="#E07A2B" android:strokeWidth="4" android:strokeLineCap="round" />
+    <path android:pathData="M54,34a20,20 0,1,0 0,40a20,20 0,1,0 0,-40">
+        <gradient android:startX="54" android:startY="34" android:centerX="54" android:centerY="54" android:gradientRadius="26" android:type="radial" android:startColor="#F5B544" android:centerColor="#F59E0B" android:endColor="#E07A2B" />
+    </path>
+</vector>

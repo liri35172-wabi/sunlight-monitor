@@ -27,10 +27,10 @@ android {
             if (sunlightStorePath != null) signingConfig = signingConfigs.getByName("sunlight")
         }
     }
-    namespace = "org.wabi.sunlight.wear"; compileSdk = 35
+    namespace = "com.suntime.wear.wear"; compileSdk = 35
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
-    defaultConfig { applicationId = "org.wabi.sunlight"; minSdk = 30; targetSdk = 35; versionCode = 1; versionName = "0.1.0" }
+    defaultConfig { applicationId = "com.suntime.wear"; minSdk = 30; targetSdk = 35; versionCode = 1; versionName = "0.1.0" }
     buildFeatures { compose = true }
 }
 dependencies {

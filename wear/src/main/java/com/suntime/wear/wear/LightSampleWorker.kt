@@ -1,0 +1,92 @@
+package com.suntime.wear.wear
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.work.CoroutineWorker
+import androidx.work.WorkerParameters
+import com.suntime.wear.shared.*
+import java.time.LocalTime
+import java.time.LocalDateTime
+import java.time.Duration
+
+class LightSampleWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val state = SunlightStore.read(applicationContext)
+        if (com.suntime.wear.shared.SamplingPolicy.isHighFrequency(state.samplingIntervalMinutes)) return Result.success()
+        SampleRunner.run(applicationContext, 15)
+        return Result.success()
+    }
+}
+
+/** Shared execution for standard WorkManager and experimental chained-alarm samples. */
+internal object SampleRunner {
+    suspend fun run(context: Context, intervalMinutes: Int): Boolean {
+        val app = context.applicationContext
+        val before = SunlightStore.read(app)
+        val nowLocal = LocalDateTime.now()
+        val sunrise = parseTime(before.sunrise) ?: LocalTime.of(6, 0)
+        val sunset = parseTime(before.sunset) ?: LocalTime.of(18, 0)
+        val localTime = nowLocal.toLocalTime()
+        if (localTime.isBefore(sunrise) || !localTime.isBefore(sunset)) return false
+        val interactive = (app.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive
+        // SampleRunner owns the single sync/refresh for automatic samples:
+        // LightSampler only stores the reading here, without publishing again.
+        val result = try { LightSampler.sampleOnce(app, publishAndRefresh = false) }
+            catch (_: Exception) { LightSampleResult(null, null, sensorAvailable = true, timedOut = true) }
+        SamplingDebugLog.record(app, SamplingDebugSource.AUTOMATIC, interactive, result)
+        val lux = result.lux ?: return false
+        val now = System.currentTimeMillis()
+        val prefs = app.getSharedPreferences("sample", Context.MODE_PRIVATE)
+        val last = prefs.getLong("last", now)
+        val zone = java.time.ZoneId.systemDefault()
+        val lastLocal = java.time.Instant.ofEpochMilli(last).atZone(zone).toLocalDateTime()
+        val sameDayAfterSunrise = lastLocal.toLocalDate() == nowLocal.toLocalDate() && !lastLocal.toLocalTime().isBefore(sunrise)
+        val seconds = if (sameDayAfterSunrise) {
+            ((now - last) / 1000).coerceAtLeast(0).coerceAtMost(com.suntime.wear.shared.SunlightMath.maxCreditSeconds(intervalMinutes))
+        } else 0L
+        val eligible = result.worn != false
+        prefs.edit().putLong("last", now).apply()
+        val updated = SunlightStore.addSample(app, lux, seconds, eligible)
+        // The one publish/refresh for this automatic sample.
+        SunlightSyncRouter.publish(app, updated, StateSource.WATCH)
+        refreshWatchSurfaces(app)
+        return true
+    }
+
+    private fun parseTime(value: String?): LocalTime? = try {
+        value?.let { LocalTime.parse(it.substringAfter('T').take(5)) }
+    } catch (_: Exception) { null }
+}
+
+class GoalReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val s = SunlightStore.read(applicationContext)
+        if (s.sunlightSeconds / 60 < s.goalMinutes) {
+            val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel("sunlight_goal", "日照目标", NotificationManager.IMPORTANCE_DEFAULT))
+            nm.notify(17, NotificationCompat.Builder(applicationContext, "sunlight_goal").setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle("今天的日照目标还差一点").setContentText("${s.sunlightSeconds/60} / ${s.goalMinutes} 分钟")
+                .setAutoCancel(true).build())
+        }
+        scheduleNext(applicationContext)
+        return Result.success()
+    }
+    companion object {
+        fun scheduleNext(context: Context) {
+            val now = LocalDateTime.now()
+            val state = SunlightStore.read(context)
+            val sunset = try { state.sunset?.let { LocalTime.parse(it.take(5)) } } catch (_: Exception) { null }
+            val reminderTime = (sunset ?: LocalTime.of(17, 0)).minusHours(2).coerceAtLeast(LocalTime.of(15, 0))
+            var at = now.toLocalDate().atTime(reminderTime)
+            if (!at.isAfter(now)) at = at.plusDays(1)
+            val delay = Duration.between(now, at).toMillis().coerceAtLeast(1000)
+            val request = androidx.work.OneTimeWorkRequestBuilder<GoalReminderWorker>()
+                .setInitialDelay(delay, java.util.concurrent.TimeUnit.MILLISECONDS).build()
+            val key = "sunlight_goal_check_${at.toLocalDate()}"
+            androidx.work.WorkManager.getInstance(context).enqueueUniqueWork(key, androidx.work.ExistingWorkPolicy.KEEP, request)
+        }
+    }
+}

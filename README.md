@@ -1,6 +1,6 @@
-# 日照监测：使用指南
+# SunTime（今日日光）：使用指南
 
-这款应用用手表周围的环境光变化，粗略记录你在白天接触明亮户外光线的时间。它显示的是估算结果，不是紫外线剂量，也不能替代防晒或医疗建议。
+SunTime（今日日光）用手表周围的环境光变化，粗略记录你在白天接触明亮户外光线的时间。它显示的是估算结果，不是紫外线剂量，也不能替代防晒或医疗建议。
 
 ## 开始使用
 
@@ -32,7 +32,7 @@
 
 ### 工程与构建
 
-工程包含 `:wear`（手表）、`:mobile`（手机）和 `:shared`（共享数据）模块。手机和手表的 `applicationId` 均为 `org.wabi.sunlight`，应分别安装到不同设备。需要 JDK 17、Android SDK Platform 35 和 Android Build Tools 35.0.0；仓库附带 Gradle Wrapper。常用命令：
+工程包含 `:wear`（手表）、`:mobile`（手机）和 `:shared`（共享数据）模块，应用名为 SunTime（中文显示为「今日日光」）。手机和手表的 `applicationId` 均为 `com.suntime.wear`，名称和包名完全一致，是为了让手表和手机能走系统配对同步；它们仍应分别安装到不同设备。需要 JDK 17、Android SDK Platform 35 和 Android Build Tools 35.0.0；仓库附带 Gradle Wrapper。常用命令：
 
 ```sh
 ./gradlew :mobile:assembleDebug :wear:assembleDebug test :shared:testDebugUnitTest :shared:testReleaseUnitTest
@@ -48,7 +48,7 @@ cd backend && python3 -m unittest -v test_server.py
 
 两个 Android 模块都支持用同一把私有 keystore 签名。构建时安全提供环境变量 `SUNLIGHT_STORE_FILE`、`SUNLIGHT_STORE_PASSWORD`、`SUNLIGHT_KEY_ALIAS`、`SUNLIGHT_KEY_PASSWORD`；四项缺一时构建会报错。设置后，该密钥同时用于手机/手表的 Debug 和 Release 构建。不要把 keystore、密码、签名文件或包含秘密的配置提交到 Git、源码 ZIP 或文本代码包。
 
-若不设置这些变量，Debug 构建使用当前 Android SDK 用户目录下的默认 debug keystore；该文件只存在于当前构建环境，换机器或临时构建容器可能生成不同签名，不能据此保证跨环境覆盖安装。要保留已安装应用数据并直接覆盖更新，需继续使用同一签名密钥且新 APK 的 `versionCode` 不低于设备上安装的版本。本项目此前交付 APK 的 `versionCode` 为 1，目前仍为 1。Wabi 当前执行环境不能读取或写入用户保管库中的签名秘密；不会因此生成或公开一把替代密钥。
+若不设置这些变量，Debug 构建使用当前 Android SDK 用户目录下的默认 debug keystore；该文件只存在于当前构建环境，换机器或临时构建容器可能生成不同签名，不能据此保证跨环境覆盖安装。要保留已安装应用数据并直接覆盖更新，需继续使用同一签名密钥且新 APK 的 `versionCode` 不低于设备上安装的版本。应用改名和改包名后，手机和手表都是新包 `com.suntime.wear`：旧包名应用不能被新包直接覆盖、本地数据也不会自动迁移，需要全新安装新包；建议先卸载旧包再安装新包，避免同名应用并存。
 
 ### 同步中继服务（可选）
 
