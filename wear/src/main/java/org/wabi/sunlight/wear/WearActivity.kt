@@ -1,0 +1,156 @@
+package org.wabi.sunlight.wear
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.work.*
+import androidx.wear.compose.foundation.lazy.AutoCenteringParams
+import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
+import androidx.wear.compose.material3.Button
+import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.compose.material3.Text
+import androidx.wear.compose.material3.OutlinedButton
+import androidx.compose.runtime.*
+import androidx.compose.ui.text.style.TextAlign
+import org.wabi.sunlight.shared.*
+import java.util.concurrent.TimeUnit
+
+private val WatchBlack = Color(0xFF000000)
+private val WatchWhite = Color(0xFFFFFFFF)
+
+class WearActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.statusBarColor = android.graphics.Color.BLACK
+        window.navigationBarColor = android.graphics.Color.BLACK
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+            "sunlight_samples", ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<LightSampleWorker>(15, TimeUnit.MINUTES).build()
+        )
+        GoalReminderWorker.scheduleNext(this)
+        setContent {
+            var state by remember { mutableStateOf(SunlightStore.read(this)) }
+            var cloudUrl by remember { mutableStateOf(CloudSyncClient.configuredBaseUrl(this) ?: "") }
+            var cloudToken by remember { mutableStateOf("") }
+            var cloudMessage by remember { mutableStateOf(if (CloudSyncClient.isConfigured(this)) "云配置已保存在手表" else "未配置云同步") }
+            var syncMessage by remember { mutableStateOf("") }
+
+            MaterialTheme {
+                Box(Modifier.fillMaxSize().background(WatchBlack)) {
+                    ScalingLazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 26.dp, vertical = 28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        autoCentering = AutoCenteringParams(itemIndex = 0)
+                    ) {
+                        item {
+                            Box(Modifier.size(104.dp), contentAlignment = Alignment.Center) {
+                                Canvas(Modifier.fillMaxSize()) {
+                                    val stroke = 7.dp.toPx()
+                                    val inset = stroke / 2
+                                    drawArc(Color(0xFF343434), -90f, 360f, false,
+                                        topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+                                        size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
+                                        style = Stroke(stroke, cap = StrokeCap.Round))
+                                    val progress = (state.sunlightSeconds / 60f / state.goalMinutes.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                    if (progress > 0f) drawArc(Color(0xFF63D6A0), -90f, 360f * progress, false,
+                                        topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+                                        size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
+                                        style = Stroke(stroke, cap = StrokeCap.Round))
+                                }
+                                Text("${(state.sunlightSeconds / 60f / state.goalMinutes.coerceAtLeast(1) * 100).toInt()}%",
+                                    color = WatchWhite, style = MaterialTheme.typography.titleLarge)
+                            }
+                        }
+                        item {
+                            Text("${state.sunlightSeconds / 60} / ${state.goalMinutes} 分钟",
+                                color = WatchWhite, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                        }
+                        item {
+                            Text("${state.latestLux.toInt()} lx", color = Color(0xFFB8C4C0),
+                                style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+                        }
+                        item { Text("向下滑动：设置", color = Color(0xFF8A9B95), style = MaterialTheme.typography.bodySmall) }
+                        item { Text("日照设置", color = WatchWhite, style = MaterialTheme.typography.titleMedium) }
+                        item { Text("每日目标：${state.goalMinutes} 分钟", color = WatchWhite, textAlign = TextAlign.Center) }
+                        item {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(goalMinutes = (it.goalMinutes - 5).coerceAtLeast(5)) }.also { SunlightSyncRouter.publish(this@WearActivity, it) } }) { Text("目标 −") }
+                                OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(goalMinutes = it.goalMinutes + 5) }.also { SunlightSyncRouter.publish(this@WearActivity, it) } }) { Text("目标 +") }
+                            }
+                        }
+                        item { Text("光照阈值：${state.thresholdLux} lx", color = WatchWhite, textAlign = TextAlign.Center) }
+                        item {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(thresholdLux = (it.thresholdLux - 100).coerceAtLeast(300)) }.also { SunlightSyncRouter.publish(this@WearActivity, it) } }) { Text("阈值 −") }
+                                OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(thresholdLux = (it.thresholdLux + 100).coerceAtMost(20000)) }.also { SunlightSyncRouter.publish(this@WearActivity, it) } }) { Text("阈值 +") }
+                            }
+                        }
+                        item { Text("无 GMS 云同步", color = WatchWhite, style = MaterialTheme.typography.titleMedium) }
+                        item { Text("在手机与手表分别填入同一 HTTPS 地址和 token。此配置只保存在本手表。", color = Color(0xFFB8C4C0), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall) }
+                        item {
+                            WatchInput("HTTPS 服务根地址", cloudUrl, { cloudUrl = it }, KeyboardType.Uri)
+                        }
+                        item {
+                            WatchInput("Bearer token（至少 32 字符）", cloudToken, { cloudToken = it }, KeyboardType.Password, true)
+                        }
+                        item {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = {
+                                    try {
+                                        CloudSyncClient.configure(this@WearActivity, cloudUrl, cloudToken)
+                                        cloudToken = ""
+                                        cloudMessage = "已加密保存在手表；尚未测试连接。"
+                                    } catch (e: Exception) { cloudMessage = e.message ?: "配置无效" }
+                                }) { Text("保存") }
+                                OutlinedButton(enabled = CloudSyncClient.isConfigured(this@WearActivity), onClick = {
+                                    syncMessage = "正在同步…"
+                                    CloudSyncClient.sync(this@WearActivity, state) { ok ->
+                                        state = SunlightStore.read(this@WearActivity)
+                                        syncMessage = if (ok) "云同步成功" else "同步失败，请检查服务与网络"
+                                    }
+                                }) { Text("立即同步") }
+                            }
+                        }
+                        item { Text(cloudMessage, color = Color(0xFFB8C4C0), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall) }
+                        if (syncMessage.isNotBlank()) item { Text(syncMessage, color = Color(0xFFB8C4C0), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall) }
+                        item { Text("日照时间是稀疏光照采样估算，不是 UV 测量或医学建议。", color = Color(0xFF8A9B95), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WatchInput(label: String, value: String, onValueChange: (String) -> Unit, keyboardType: KeyboardType, secret: Boolean = false) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, color = Color(0xFFB8C4C0), style = MaterialTheme.typography.labelSmall)
+        BasicTextField(
+            value = value, onValueChange = onValueChange, singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = WatchWhite, fontSize = 14.sp),
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+            modifier = Modifier.fillMaxWidth().border(1.dp, Color(0xFF65736E), RoundedCornerShape(12.dp)).padding(10.dp)
+        )
+    }
+}
