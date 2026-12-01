@@ -11,6 +11,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import org.json.JSONArray
+import kotlin.math.roundToInt
 import org.json.JSONObject
 
 object SamplingPolicy {
@@ -30,6 +31,20 @@ object SunlightMath {
     fun accumulate(currentSeconds: Long, lux: Float, thresholdLux: Int, intervalSeconds: Long, eligible: Boolean, maxSeconds: Long = 900L): Long {
         val credited = if (eligible && lux >= thresholdLux) intervalSeconds.coerceIn(0, maxSeconds.coerceIn(0, 900)) else 0L
         return currentSeconds.coerceAtLeast(0) + credited
+    }
+
+    /** Rough Vitamin D synthesis estimate as a percentage of daily goal. Not a medical measurement. */
+    fun estimatedVitaminDPercent(sunlightSeconds: Long, goalMinutes: Int, uvi: Double?): Int {
+        val base = sunlightSeconds.coerceAtLeast(0).toFloat() / (goalMinutes.coerceAtLeast(1) * 60f)
+        val w = when {
+            uvi == null -> 1.0f
+            uvi < 1.0 -> 0.5f
+            uvi < 3.0 -> 0.8f
+            uvi < 6.0 -> 1.0f
+            uvi < 8.0 -> 1.25f
+            else -> 1.5f
+        }
+        return (base * w * 100f).roundToInt().coerceIn(0, 200)
     }
 }
 

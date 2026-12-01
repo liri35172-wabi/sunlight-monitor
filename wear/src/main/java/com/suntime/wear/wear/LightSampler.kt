@@ -32,7 +32,7 @@ object LightSampler {
     suspend fun sampleOnce(context: Context, publishAndRefresh: Boolean = true): LightSampleResult {
         val app = context.applicationContext
         val power = app.getSystemService(Context.POWER_SERVICE) as PowerManager
-        val wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Sunlight:LightSample")
+        val wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SunTime:LightSample")
         wakeLock.acquire(WAKE_LOCK_MAX_MS)
         try {
             val manager = app.getSystemService(Context.SENSOR_SERVICE) as SensorManager

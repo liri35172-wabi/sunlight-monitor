@@ -77,7 +77,39 @@ internal object SampleRunner {
                 }
             }
         }
+        maybeNotifyMilestones(app, updated, eligible, lux, nowLocal)
         return true
+    }
+
+    /** Daily-deduped milestone reminders: goal met (ID 18), Vit D full (ID 19), over-exposure (ID 20). */
+    private fun maybeNotifyMilestones(app: android.content.Context, state: SunState, eligible: Boolean, lux: Float, nowLocal: LocalDateTime) {
+        if (!state.uvReminderEnabled) return
+        val prefs = app.getSharedPreferences("sunlight_state", android.content.Context.MODE_PRIVATE)
+        val today = nowLocal.toLocalDate().toString()
+        val goalSec = state.goalMinutes.coerceAtLeast(1) * 60L
+        val secs = state.sunlightSeconds
+        fun getNm(id: String, name: String): NotificationManager {
+            val nm = app.getSystemService(android.content.Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel(id, name, NotificationManager.IMPORTANCE_DEFAULT))
+            return nm
+        }
+        fun once(key: String, id: Int, title: String, body: String) {
+            val nm = getNm("sunlight_milestone", "里程碑提醒")
+            nm.notify(id, NotificationCompat.Builder(app, "sunlight_milestone")
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle(title).setContentText(body).setAutoCancel(true).build())
+            prefs.edit().putString(key, today).apply()
+        }
+        if (secs >= goalSec && prefs.getString("notified_goal_day", null) != today) {
+            once("notified_goal_day", 18, "晒够啦，今日目标已达成", "今天已检测 ${secs/60} / ${state.goalMinutes} 分钟")
+        }
+        val vitD = SunlightMath.estimatedVitaminDPercent(secs, state.goalMinutes, state.uvi)
+        if (vitD >= 100 && prefs.getString("notified_vitd_day", null) != today) {
+            once("notified_vitd_day", 19, "维 D 合成估算已满格", "今日维 D 估算约 $vitD%，后续按需防晒")
+        }
+        if (secs >= goalSec * 2 && eligible && lux >= state.thresholdLux && prefs.getString("notified_overdo_day", null) != today) {
+            once("notified_overdo_day", 20, "别晒过头啦，注意遮阳补水", "今日日照已远超目标，请适当休息")
+        }
     }
 
     private fun parseTime(value: String?): LocalTime? = try {

@@ -11,10 +11,15 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.lifecycleScope
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
@@ -25,9 +30,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Size
@@ -36,11 +41,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
 import androidx.core.content.ContextCompat
 import androidx.work.*
 import androidx.glance.appwidget.updateAll
@@ -66,12 +71,14 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 
-private val SunPrimary = Color(0xFFE07A2B)
-private val SunPrimarySoft = Color(0xFFFFE3C2)
-private val SunGreen = Color(0xFF2E9E6B)
-private val SunCanvasColor = Color(0xFFF7F6F2)
-private val SunTopColor = Color(0xFFFFF3DB)
-private val SunGold = Color(0xFFF5B544)
+private val CanvasColor = Color(0xFFF5F6F8)
+private val Ink = Color(0xFF111111)
+private val Muted = Color(0xFF8E8E93)
+private val SunAccent = Color(0xFFF5B82E)
+private val Track = Color(0xFFE8EAEF)
+private val Leaf = Color(0xFF34C759)
+private val WarnOrange = Color(0xFFFF6B35)
+private val WarnRed = Color(0xFFE53935)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -85,11 +92,11 @@ private fun SunCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(title, style = MaterialTheme.typography.titleMedium, color = Color(0xFF2F2721))
+                Text(title, style = MaterialTheme.typography.titleMedium, color = Ink, fontWeight = FontWeight.SemiBold)
                 action?.invoke()
             }
             content()
@@ -98,18 +105,9 @@ private fun SunCard(
 }
 
 @Composable
-private fun Metric(label: String, value: String, sub: String? = null, modifier: Modifier = Modifier) {
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = Color(0xFF8A8177))
-        Text(value, style = MaterialTheme.typography.titleLarge, color = Color(0xFF2F2721), textAlign = TextAlign.Center, fontSize = 20.sp)
-        if (sub != null) Text(sub, style = MaterialTheme.typography.labelSmall, color = Color(0xFF8A8177), textAlign = TextAlign.Center)
-    }
-}
-
-@Composable
 private fun CompactSegmented(options: List<Pair<Int, String>>, selected: Int, onSelect: (Int) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).border(1.dp, Color(0xFFE2D9CC), RoundedCornerShape(14.dp)).background(Color(0xFFF4EFE8)),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Track),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -119,11 +117,10 @@ private fun CompactSegmented(options: List<Pair<Int, String>>, selected: Int, on
                 Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(if (isSelected) Color.White else Color.Transparent)
                     .clickable { onSelect(value) }.padding(horizontal = 8.dp, vertical = 9.dp),
                 contentAlignment = Alignment.Center
-            ) { Text(label, style = MaterialTheme.typography.labelLarge, color = if (isSelected) SunPrimary else Color(0xFF6F655B), textAlign = TextAlign.Center) }
+            ) { Text(label, style = MaterialTheme.typography.labelLarge, color = if (isSelected) Ink else Muted, textAlign = TextAlign.Center) }
         }
     }
 }
-
 
 @OptIn(ExperimentalMaterial3Api::class)
 class MainActivity : ComponentActivity() {
@@ -150,6 +147,11 @@ class MainActivity : ComponentActivity() {
             var phoneLuxResult by remember { mutableStateOf("") }
             var watchSampleResult by remember { mutableStateOf("") }
             var weatherMessage by remember { mutableStateOf("") }
+            var page by remember { mutableIntStateOf(0) }
+            var showSheet by remember { mutableStateOf(false) }
+            val sheetState = rememberModalBottomSheetState()
+            BackHandler(enabled = page == 2) { page = 0 }
+            BackHandler(enabled = page == 1) { page = 0 }
             DisposableEffect(Unit) {
                 val prefs = getSharedPreferences("sunlight_state", MODE_PRIVATE)
                 val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
@@ -159,37 +161,46 @@ class MainActivity : ComponentActivity() {
                 onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
             }
             var lastSyncAt by remember { mutableStateOf(CloudSyncClient.lastSuccessfulSyncAt(this)) }
-            var syncMessage by remember { mutableStateOf("") }
             var cloudUrl by remember { mutableStateOf(CloudSyncClient.configuredBaseUrl(this) ?: "") }
             var cloudToken by remember { mutableStateOf("") }
-            var cloudMessage by remember { mutableStateOf(if (CloudSyncClient.isConfigured(this)) "此手机已保存云同步配置" else "尚未配置云同步") }
-            var page by remember { mutableIntStateOf(0) }
+            var cloudMessage by remember { mutableStateOf(if (CloudSyncClient.isConfigured(this)) "已保存" else "") }
             var expandedAdvanced by remember { mutableStateOf(false) }
             var goalDraft by remember(state.goalMinutes) { mutableFloatStateOf(state.goalMinutes.toFloat()) }
             var thresholdDraft by remember(state.thresholdLux) { mutableFloatStateOf(state.thresholdLux.toFloat()) }
             val lightColors = lightColorScheme(
-                primary = SunPrimary,
+                primary = SunAccent,
                 onPrimary = Color.White,
-                primaryContainer = SunPrimarySoft,
-                secondary = Color(0xFF8A5A2B),
-                secondaryContainer = SunPrimarySoft,
-                onSecondaryContainer = SunPrimary,
-                tertiary = SunGreen,
-                background = SunCanvasColor,
+                primaryContainer = Color(0xFFFFF0C4),
+                secondary = Ink,
+                secondaryContainer = Color(0xFFFFF0C4),
+                onSecondaryContainer = Ink,
+                tertiary = Leaf,
+                background = CanvasColor,
                 surface = Color.White,
-                surfaceVariant = Color(0xFFF1EDE5),
-                outline = Color(0xFFDED8CE),
-                onBackground = Color(0xFF2F2721),
-                onSurface = Color(0xFF2F2721)
+                onBackground = Ink,
+                onSurface = Ink
             )
             fun saveSettingAndPublish(next: SunState) {
                 state = next
                 SunlightSyncRouter.publish(this@MainActivity, next, StateSource.MOBILE)
             }
+            fun doSync() {
+                SunlightSyncRouter.syncNow(this@MainActivity, SunlightStore.read(this@MainActivity), StateSource.MOBILE) { _, message ->
+                    lastSyncAt = CloudSyncClient.lastSuccessfulSyncAt(this@MainActivity)
+                    state = SunlightStore.read(this@MainActivity)
+                    android.widget.Toast.makeText(this@MainActivity, message, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+            fun doRefreshWeather() {
+                state = SunlightStore.read(this@MainActivity)
+                pendingWeatherResult = { }
+                if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) refreshWeather { msg -> android.widget.Toast.makeText(this@MainActivity, msg, android.widget.Toast.LENGTH_SHORT).show() }
+                else locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+            }
             MaterialTheme(colorScheme = lightColors) {
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(SunTopColor, SunCanvasColor)))) {
+                Box(Modifier.fillMaxSize().background(CanvasColor)) {
                 Scaffold(
-                    containerColor = Color.Transparent,
+                    containerColor = CanvasColor,
                     bottomBar = {
                         NavigationBar(containerColor = Color.White) {
                             NavigationBarItem(selected = page == 0, onClick = { page = 0 }, icon = { Icon(Icons.Rounded.WbSunny, contentDescription = null) }, label = { Text("概览") })
@@ -197,140 +208,119 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 ) { innerPadding ->
-                    Surface(Modifier.fillMaxSize().padding(innerPadding), color = Color.Transparent) {
-                        Column(Modifier.fillMaxSize().padding(18.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            Text(if (page == 0) "日照概览" else "设置", style = MaterialTheme.typography.titleLarge, color = Color(0xFF2F2721), modifier = Modifier.padding(top = 4.dp))
+                    Surface(Modifier.fillMaxSize().padding(innerPadding), color = CanvasColor) {
+                        Column(Modifier.fillMaxSize().padding(horizontal = 18.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (page == 2) {
+                                    IconButton(onClick = { page = 0 }) { Icon(Icons.Rounded.ArrowBack, contentDescription = "返回", tint = Ink) }
+                                    Text("关于今日日光", style = MaterialTheme.typography.titleLarge, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Ink)
+                                } else {
+                                    Text(if (page == 0) "今日日光" else "设置", style = MaterialTheme.typography.titleLarge, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Ink, modifier = Modifier.weight(1f))
+                                    if (page == 0) {
+                                        IconButton(onClick = { doSync() }) { Icon(Icons.Rounded.Sync, contentDescription = "同步", tint = Ink) }
+                                        IconButton(onClick = { page = 2 }) { Icon(Icons.Rounded.Info, contentDescription = "关于", tint = Ink) }
+                                    }
+                                }
+                            }
 
                             if (page == 0) {
-                                SunCard("日照进度", action = {
-                                    TextButton(onClick = {
-                                        syncMessage = "正在同步…"
-                                        SunlightSyncRouter.syncNow(this@MainActivity, SunlightStore.read(this@MainActivity), StateSource.MOBILE) { ok, message ->
-                                            lastSyncAt = CloudSyncClient.lastSuccessfulSyncAt(this@MainActivity)
-                                            state = SunlightStore.read(this@MainActivity)
-                                            syncMessage = message
+                                val progress = (state.sunlightSeconds / 60f / state.goalMinutes.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                val reached = state.sunlightSeconds >= state.goalMinutes * 60L
+                                Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
+                                    Box(Modifier.size(196.dp), contentAlignment = Alignment.Center) {
+                                        Canvas(Modifier.fillMaxSize()) {
+                                            val stroke = 18.dp.toPx()
+                                            val inset = stroke / 2
+                                            drawArc(Track, -90f, 360f, false,
+                                                topLeft = Offset(inset, inset),
+                                                size = Size(size.width - stroke, size.height - stroke),
+                                                style = Stroke(stroke, cap = StrokeCap.Round))
+                                            if (progress > 0f) drawArc(if (reached) Leaf else SunAccent, -90f, 360f * progress, false,
+                                                topLeft = Offset(inset, inset),
+                                                size = Size(size.width - stroke, size.height - stroke),
+                                                style = Stroke(stroke, cap = StrokeCap.Round))
                                         }
-                                    }) { Text("同步") }
-                                }) {
-                                    val progress = (state.sunlightSeconds / 60f / state.goalMinutes.coerceAtLeast(1)).coerceIn(0f, 1f)
-                                    val reached = progress >= 1f
-                                    Box(Modifier.fillMaxWidth().height(176.dp), contentAlignment = Alignment.Center) {
-                                        Box(Modifier.size(156.dp), contentAlignment = Alignment.Center) {
-                                            Canvas(Modifier.fillMaxSize()) {
-                                                val stroke = 14.dp.toPx()
-                                                val inset = stroke / 2
-                                                drawArc(Color(0xFFE9E4DA), -90f, 360f, false,
-                                                    topLeft = Offset(inset, inset),
-                                                    size = Size(size.width - stroke, size.height - stroke),
-                                                    style = Stroke(stroke, cap = StrokeCap.Round))
-                                                if (progress > 0f) drawArc(Brush.sweepGradient(listOf(SunGold, SunPrimary, SunGold)), -90f, 360f * progress, false,
-                                                    topLeft = Offset(inset, inset),
-                                                    size = Size(size.width - stroke, size.height - stroke),
-                                                    style = Stroke(stroke, cap = StrokeCap.Round))
-                                            }
-                                        }
-                                        Column(
-                                            verticalArrangement = Arrangement.Center,
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            modifier = Modifier.padding(horizontal = 16.dp)
-                                        ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Icon(Icons.Rounded.WbSunny, contentDescription = null, tint = SunAccent, modifier = Modifier.size(24.dp))
                                             Row(verticalAlignment = Alignment.Bottom) {
-                                                Text("${state.sunlightSeconds / 60}", style = MaterialTheme.typography.headlineLarge, color = Color(0xFF2F2721), fontSize = 38.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                                                Text(" 分钟", style = MaterialTheme.typography.titleMedium, color = Color(0xFF6F655B), modifier = Modifier.padding(bottom = 6.dp))
+                                                Text("${state.sunlightSeconds / 60}", style = MaterialTheme.typography.headlineLarge, color = Ink, fontSize = 38.sp, fontWeight = FontWeight.ExtraBold)
+                                                Text(" 分钟", style = MaterialTheme.typography.titleMedium, color = Ink, fontWeight = FontWeight.Medium, modifier = Modifier.padding(bottom = 6.dp))
                                             }
-                                            if (reached) {
-                                                Text("今日已达标", style = MaterialTheme.typography.labelLarge, color = SunGreen)
-                                            } else {
-                                                Text("目标 ${state.goalMinutes} 分钟 · ${(progress * 100).toInt()}%", style = MaterialTheme.typography.bodySmall, color = Color(0xFF6F655B))
-                                            }
+                                            Text("目标 ${state.goalMinutes} 分钟", style = MaterialTheme.typography.bodySmall, fontSize = 13.sp, color = Muted)
                                         }
                                     }
-                                    Surface(shape = RoundedCornerShape(999.dp), color = Color(0xFFFFF1DA), modifier = Modifier.fillMaxWidth()) {
-                                        val cloudConfigured = CloudSyncClient.isConfigured(this@MainActivity)
-                                        val luxTime = if (state.luxAt > 0) SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(state.luxAt)) else "—"
-                                        val syncTime = lastSyncAt?.let { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(it)) }
-                                        val capsuleText = if (cloudConfigured && syncTime != null) "手表 ${state.latestLux.toInt()} lx · $luxTime · 同步 $syncTime" else "手表 ${state.latestLux.toInt()} lx · $luxTime"
-                                        Text(
-                                            capsuleText,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = Color(0xFF8A5A2B),
-                                            textAlign = TextAlign.Center,
-                                            maxLines = 1
-                                        )
-                                    }
-                                    if (syncMessage.isNotBlank()) Text(syncMessage, style = MaterialTheme.typography.bodySmall, color = Color(0xFF8A8177))
                                 }
-                                SunCard("实时测光") {
-                                    Button(enabled = !isMeasuring, onClick = {
-                                        isMeasuring = true
-                                        phoneLuxResult = "本机测光中…"
-                                        watchSampleResult = "正在请求手表…"
-                                        val local = scope.async {
-                                            try { MobileLightSampler.sampleOnce(this@MainActivity) }
-                                            catch (_: Exception) { PhoneLightSample(null, sensorAvailable = true, timedOut = true) }
-                                        }
-                                        val remote = scope.async { requestWatchSample(this@MainActivity) }
-                                        scope.launch {
-                                            val phone = local.await()
-                                            phoneLuxResult = when {
-                                                !phone.sensorAvailable -> "本机无光线传感器"
-                                                phone.lux == null -> "本机无有效读数（1.5 秒超时）"
-                                                else -> "手机对照：${phone.lux.toInt()} lx（仅本机显示）"
-                                            }
-                                            watchSampleResult = remote.await()
-                                            isMeasuring = false
-                                        }
-                                    }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = SunPrimary)) { Text(if (isMeasuring) "检测中…" else "立即检测") }
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        Surface(Modifier.weight(1f), shape = RoundedCornerShape(16.dp), color = Color(0xFFFFF6E8)) {
-                                            Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                                Text("手表实时", style = MaterialTheme.typography.labelSmall, color = Color(0xFF8A8177))
-                                                Text(watchSampleResult.ifBlank { "待检测" }, style = MaterialTheme.typography.bodySmall, color = Color(0xFF2F2721), textAlign = TextAlign.Center)
-                                            }
-                                        }
-                                        Surface(Modifier.weight(1f), shape = RoundedCornerShape(16.dp), color = Color(0xFFF1F7F2)) {
-                                            Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                                Text("手机对照", style = MaterialTheme.typography.labelSmall, color = Color(0xFF8A8177))
-                                                Text(phoneLuxResult.ifBlank { "待检测" }, style = MaterialTheme.typography.bodySmall, color = Color(0xFF2F2721), textAlign = TextAlign.Center)
-                                            }
-                                        }
-                                    }
-                                    if (syncMessage.isNotBlank() && watchSampleResult.isBlank() && !isMeasuring) Text(syncMessage, style = MaterialTheme.typography.bodySmall, color = Color(0xFF8A8177))
+                                Surface(shape = CircleShape, color = Color.White, modifier = Modifier.fillMaxWidth().clickable { showSheet = true }) {
+                                    Text(
+                                        "当前 ${state.latestLux.toInt()} lx · 实时测光 ›",
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = Ink,
+                                        textAlign = TextAlign.Center
+                                    )
                                 }
-                                SunCard("天气与日照窗口", action = {
-                                    TextButton(onClick = {
-                                        state = SunlightStore.read(this@MainActivity)
-                                        weatherMessage = "正在获取位置与天气…"
-                                        pendingWeatherResult = { weatherMessage = it }
-                                        if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) refreshWeather { weatherMessage = it }
-                                        else locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
-                                    }) { Text("刷新天气") }
+                                val vitD = SunlightMath.estimatedVitaminDPercent(state.sunlightSeconds, state.goalMinutes, state.uvi)
+                                SunCard("维生素 D 合成", action = {
+                                    TextButton(onClick = { page = 2 }) { Text("说明 ›", color = Muted) }
                                 }) {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
-                                        Metric("当前 UV", state.uvi?.let { String.format(Locale.US, "%.1f", it) } ?: "等待定位", modifier = Modifier.weight(1f))
-                                        Metric("日出", state.sunrise ?: "—", modifier = Modifier.weight(1f))
-                                        Metric("日落", state.sunset ?: "—", modifier = Modifier.weight(1f))
+                                    Text("今日估算合成 $vitD% 维生素 D", style = MaterialTheme.typography.titleMedium, color = Ink)
+                                    Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(10.dp)).background(Track)) {
+                                        Box(Modifier.fillMaxWidth((vitD / 100f).coerceIn(0f, 1f)).height(10.dp).clip(RoundedCornerShape(10.dp)).background(Leaf))
                                     }
-                                    SunArc(state.sunrise, state.sunset)
-                                    UvStrip(state.uvi)
-                                    if (weatherMessage.isNotBlank()) {
-                                        val msg = weatherMessage
-                                        LaunchedEffect(msg) {
-                                            android.widget.Toast.makeText(this@MainActivity, msg, android.widget.Toast.LENGTH_SHORT).show()
-                                            weatherMessage = ""
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("0%", style = MaterialTheme.typography.labelSmall, color = Muted)
+                                        Text("$vitD%", style = MaterialTheme.typography.labelSmall, color = Muted)
+                                    }
+                                }
+                                val durationRatio = state.sunlightSeconds.toFloat() / (state.goalMinutes.coerceAtLeast(1) * 60f)
+                                val currentUvi = state.uvi
+                                val uvText = currentUvi?.let { String.format(Locale.US, "%.1f", it) } ?: "—"
+                                val adviceTitle: String
+                                val adviceColor: Color
+                                val adviceBody: String
+                                when {
+                                    durationRatio >= 2f || vitD >= 150 -> {
+                                        adviceTitle = "别晒过头"; adviceColor = WarnOrange
+                                        adviceBody = "今日日照已远超目标，继续户外请注意遮阳防晒。"
+                                    }
+                                    (currentUvi ?: 0.0) >= 6.0 -> {
+                                        adviceTitle = "防晒警示时刻"; adviceColor = WarnRed
+                                        adviceBody = "当前紫外线较强（UV $uvText），外出请做好防晒，避免正午暴晒。"
+                                    }
+                                    durationRatio >= 1f -> {
+                                        adviceTitle = "今日目标已达成"; adviceColor = Leaf
+                                        adviceBody = "已获取充足户外光线，后续外出按需防晒即可。"
+                                    }
+                                    else -> {
+                                        adviceTitle = "适合户外采光"; adviceColor = Ink
+                                        adviceBody = when {
+                                            currentUvi == null -> "今天适合户外活动，记得按需补充水分。"
+                                            currentUvi < 3.0 -> "紫外线较低，适合户外活动。"
+                                            currentUvi < 6.0 -> "紫外线中等，长时间户外建议适当遮阳。"
+                                            else -> "紫外线偏高，外出请做好防晒。"
                                         }
+                                    }
+                                }
+                                SunCard("日照建议", action = {
+                                    IconButton(onClick = { doRefreshWeather() }) { Icon(Icons.Rounded.Refresh, contentDescription = "刷新", tint = Ink) }
+                                }) {
+                                    Text(adviceTitle, style = MaterialTheme.typography.titleMedium, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = adviceColor)
+                                    Text(adviceBody, style = MaterialTheme.typography.bodySmall, color = Ink)
+                                    Box(Modifier.fillMaxWidth().height(1.dp).background(Track))
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                        Text("UV $uvText", style = MaterialTheme.typography.labelMedium, color = Ink, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
+                                        Text("日出 ${state.sunrise ?: "—"}", style = MaterialTheme.typography.labelMedium, color = Ink, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
+                                        Text("日落 ${state.sunset ?: "—"}", style = MaterialTheme.typography.labelMedium, color = Ink, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
                                     }
                                 }
                                 SunCard("日照趋势", action = {
-                                    Box(Modifier.width(168.dp)) { CompactSegmented(listOf(7 to "7 天", 30 to "30 天"), range) { range = it } }
+                                    Box(Modifier.width(168.dp)) { CompactSegmented(listOf(7 to "7天", 30 to "30天"), range) { range = it } }
                                 }) {
-                                    Text("目标虚线为每日 ${state.goalMinutes} 分钟", style = MaterialTheme.typography.bodySmall, color = Color(0xFF8A8177))
                                     SunTrend(range, SunlightStore.history(this@MainActivity, range), state.goalMinutes.toFloat())
                                 }
-                            } else {
+                            } else if (page == 1) {
                                 SunCard("目标与阈值") {
-                                    Text("每日目标  ${goalDraft.toInt()} 分钟", style = MaterialTheme.typography.titleMedium, color = Color(0xFF2F2721))
+                                    Text("每日目标  ${goalDraft.toInt()} 分钟", style = MaterialTheme.typography.titleMedium, color = Ink)
                                     Slider(
                                         value = goalDraft,
                                         onValueChange = { goalDraft = ((it / 5f).roundToInt() * 5).coerceIn(5, 240).toFloat() },
@@ -341,9 +331,9 @@ class MainActivity : ComponentActivity() {
                                         },
                                         valueRange = 5f..240f,
                                         steps = 0,
-                                        colors = SliderDefaults.colors(thumbColor = SunPrimary, activeTrackColor = SunPrimary, inactiveTrackColor = Color(0xFFE7DFD3))
+                                        colors = SliderDefaults.colors(thumbColor = SunAccent, activeTrackColor = SunAccent, inactiveTrackColor = Track)
                                     )
-                                    Text("达标阈值  ${thresholdDraft.toInt()} lx", style = MaterialTheme.typography.titleMedium, color = Color(0xFF2F2721))
+                                    Text("达标阈值  ${thresholdDraft.toInt()} lx", style = MaterialTheme.typography.titleMedium, color = Ink)
                                     Slider(
                                         value = thresholdDraft,
                                         onValueChange = { thresholdDraft = ((it / 100f).roundToInt() * 100).coerceIn(300, 20000).toFloat() },
@@ -354,59 +344,97 @@ class MainActivity : ComponentActivity() {
                                         },
                                         valueRange = 300f..20000f,
                                         steps = 0,
-                                        colors = SliderDefaults.colors(thumbColor = SunPrimary, activeTrackColor = SunPrimary, inactiveTrackColor = Color(0xFFE7DFD3))
+                                        colors = SliderDefaults.colors(thumbColor = SunAccent, activeTrackColor = SunAccent, inactiveTrackColor = Track)
                                     )
-                                    Text("滑块松开后保存并尝试同步到手表。", style = MaterialTheme.typography.bodySmall, color = Color(0xFF8A8177))
                                 }
                                 SunCard("防晒提醒") {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Column(Modifier.weight(1f)) {
-                                            Text("高紫外线防晒提醒", style = MaterialTheme.typography.titleSmall, color = Color(0xFF2F2721))
-                                            Text("UV ≥ 6.0 且在日出至日落之间时，每天最多提醒一次", style = MaterialTheme.typography.bodySmall, color = Color(0xFF8A8177))
-                                        }
+                                        Text("高紫外线防晒提醒", style = MaterialTheme.typography.titleSmall, color = Ink, modifier = Modifier.weight(1f))
                                         Switch(
                                             checked = state.uvReminderEnabled,
                                             onCheckedChange = { enabled -> saveSettingAndPublish(SunlightStore.update(this@MainActivity) { it.copy(uvReminderEnabled = enabled) }) },
-                                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = SunPrimary, uncheckedThumbColor = Color.White, uncheckedTrackColor = Color(0xFFD9D1C4))
+                                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = SunAccent, uncheckedThumbColor = Color.White, uncheckedTrackColor = Track)
                                         )
                                     }
                                 }
                                 SunCard("采样策略") {
-                                    Text("采样间隔", style = MaterialTheme.typography.titleSmall, color = Color(0xFF2F2721))
+                                    Text("采样间隔", style = MaterialTheme.typography.titleSmall, color = Ink)
                                     CompactSegmented(listOf(15 to "15 分", 5 to "5 分", 3 to "3 分"), state.samplingIntervalMinutes) { interval ->
                                         saveSettingAndPublish(SunlightStore.update(this@MainActivity) { it.copy(samplingIntervalMinutes = interval, screenOffWakeEnabled = interval != 15 && it.screenOffWakeEnabled) })
                                     }
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Text("息屏尝试测量", style = MaterialTheme.typography.titleSmall, color = Color(0xFF2F2721))
+                                        Text("息屏尝试测量", style = MaterialTheme.typography.titleSmall, color = Ink, modifier = Modifier.weight(1f))
                                         Switch(
                                             checked = state.screenOffWakeEnabled && state.samplingIntervalMinutes != 15,
                                             enabled = state.samplingIntervalMinutes != 15,
                                             onCheckedChange = { enabled -> saveSettingAndPublish(SunlightStore.update(this@MainActivity) { it.copy(screenOffWakeEnabled = enabled) }) },
-                                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = SunPrimary, uncheckedThumbColor = Color.White, uncheckedTrackColor = Color(0xFFD9D1C4))
+                                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = SunAccent, uncheckedThumbColor = Color.White, uncheckedTrackColor = Track)
                                         )
                                     }
-                                    Text("默认约每 15 分钟测一次。5 分或 3 分更频繁也更耗电；只在日出到日落之间安排，充电时跳过。省电模式可能推迟测量，息屏传感器可能读不到数值。", style = MaterialTheme.typography.bodySmall, color = Color(0xFF8A8177))
                                 }
                                 SunCard(if (expandedAdvanced) "备用云端同步（无 GMS）" else "高级设置：云端同步", action = {
                                     TextButton(onClick = { expandedAdvanced = !expandedAdvanced }) { Text(if (expandedAdvanced) "收起" else "展开") }
                                 }) {
-                                    if (!expandedAdvanced) {
-                                        Text("默认收起的备用方案：只有手表与手机无法使用配对同步、且你已自行准备云端服务时才需要。", style = MaterialTheme.typography.bodySmall, color = Color(0xFF8A8177))
-                                    } else {
-                                        Text("请填服务提供的 HTTPS 地址和访问口令；在手机和手表上分别保存同一组信息。信息各自加密保存在设备上，不会自动从手机复制到手表。", style = MaterialTheme.typography.bodySmall, color = Color(0xFF8A8177))
+                                    if (expandedAdvanced) {
                                         OutlinedTextField(value = cloudUrl, onValueChange = { cloudUrl = it }, label = { Text("云端服务 HTTPS 地址") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
-                                        OutlinedTextField(value = cloudToken, onValueChange = { cloudToken = it }, label = { Text("云端访问口令（至少 32 个字符）") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
+                                        OutlinedTextField(value = cloudToken, onValueChange = { cloudToken = it }, label = { Text("云端访问口令") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
                                         Button(onClick = {
                                             try {
                                                 CloudSyncClient.configure(this@MainActivity, cloudUrl, cloudToken)
                                                 cloudToken = ""
-                                                cloudMessage = "配置已加密保存在本手机；尚未测试连接。"
+                                                cloudMessage = "已保存"
                                             } catch (e: Exception) { cloudMessage = e.message ?: "配置无效" }
-                                        }, colors = ButtonDefaults.buttonColors(containerColor = SunPrimary)) { Text("保存云配置") }
-                                        Text(cloudMessage, style = MaterialTheme.typography.bodySmall, color = Color(0xFF8A8177))
+                                        }, colors = ButtonDefaults.buttonColors(containerColor = SunAccent)) { Text("保存云配置") }
+                                        Text(cloudMessage, style = MaterialTheme.typography.bodySmall, color = Muted)
                                     }
                                 }
-                                Text("日照分钟为稀疏腕部光照采样估算，不是紫外线剂量或医学建议。", style = MaterialTheme.typography.bodySmall, color = Color(0xFF8A8177), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                                Surface(shape = RoundedCornerShape(20.dp), color = Color.White, modifier = Modifier.fillMaxWidth().clickable { page = 2 }) {
+                                    Text("关于今日日光 ›", modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp), style = MaterialTheme.typography.titleSmall, color = Ink)
+                                }
+                                Spacer(Modifier.height(8.dp))
+                            } else {
+                                AboutContent()
+                            }
+                        }
+                    }
+                }
+                if (showSheet) {
+                    ModalBottomSheet(onDismissRequest = { showSheet = false }, sheetState = sheetState) {
+                        Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("实时测光", style = MaterialTheme.typography.titleLarge, color = Ink, fontWeight = FontWeight.Bold)
+                            Button(enabled = !isMeasuring, onClick = {
+                                isMeasuring = true
+                                phoneLuxResult = "本机测光中…"
+                                watchSampleResult = "正在请求手表…"
+                                val local = scope.async {
+                                    try { MobileLightSampler.sampleOnce(this@MainActivity) }
+                                    catch (_: Exception) { PhoneLightSample(null, sensorAvailable = true, timedOut = true) }
+                                }
+                                val remote = scope.async { requestWatchSample(this@MainActivity) }
+                                scope.launch {
+                                    val phone = local.await()
+                                    phoneLuxResult = when {
+                                        !phone.sensorAvailable -> "本机无光线传感器"
+                                        phone.lux == null -> "本机无有效读数"
+                                        else -> "${phone.lux.toInt()} lx"
+                                    }
+                                    watchSampleResult = remote.await()
+                                    isMeasuring = false
+                                }
+                            }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = SunAccent)) { Text(if (isMeasuring) "检测中…" else "立即检测") }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Surface(Modifier.weight(1f), shape = RoundedCornerShape(16.dp), color = CanvasColor) {
+                                    Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text("手表实时", style = MaterialTheme.typography.labelSmall, color = Muted)
+                                        Text(watchSampleResult.ifBlank { "待检测" }, style = MaterialTheme.typography.bodySmall, color = Ink, textAlign = TextAlign.Center)
+                                    }
+                                }
+                                Surface(Modifier.weight(1f), shape = RoundedCornerShape(16.dp), color = CanvasColor) {
+                                    Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text("手机对照", style = MaterialTheme.typography.labelSmall, color = Muted)
+                                        Text(phoneLuxResult.ifBlank { "待检测" }, style = MaterialTheme.typography.bodySmall, color = Ink, textAlign = TextAlign.Center)
+                                    }
+                                }
                             }
                         }
                     }
@@ -417,7 +445,7 @@ class MainActivity : ComponentActivity() {
     }
     private suspend fun requestWatchSample(context: android.content.Context): String {
         if (GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) != ConnectionResult.SUCCESS) {
-            return "无 GMS，手表远程测光不可用；手机对照读数仍保留"
+            return "无 GMS，手表远程测光不可用；手机读数仍保留"
         }
         val beforeLuxAt = SunlightStore.read(context).luxAt
         return try {
@@ -428,7 +456,6 @@ class MainActivity : ComponentActivity() {
                 val receiver = object : BroadcastReceiver() {
                     override fun onReceive(c: android.content.Context?, intent: Intent?) {
                         val latest = SunlightStore.read(context)
-                        // 跨设备时钟不能互相比较；只有收到比请求前更新的 luxAt 才说明是本次回传。
                         if (latest.luxAt > beforeLuxAt) channel.trySend(latest)
                     }
                 }
@@ -441,7 +468,7 @@ class MainActivity : ComponentActivity() {
                         if (delivered <= 0) return@withTimeout "手表未接收测光请求；手机读数仍可查看"
                     }
                     val sample = channel.receive()
-                    "手表已测得 ${sample.latestLux.toInt()} lx · ${SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(sample.luxAt))}"
+                    "手表已测得 ${sample.latestLux.toInt()} lx"
                 } finally {
                     context.unregisterReceiver(receiver)
                     channel.close()
@@ -510,7 +537,6 @@ class WeatherWorker(c: android.content.Context, p: WorkerParameters) : Coroutine
             maybeNotifyUv(context, state)
         }
 
-        /** Daily-deduped high-UV sunscreen reminder (ID 21), gated by user switch. */
         fun maybeNotifyUv(context: android.content.Context, state: SunState) {
             if (!state.uvReminderEnabled) return
             val uvi = state.uvi ?: return
@@ -537,7 +563,6 @@ class WeatherWorker(c: android.content.Context, p: WorkerParameters) : Coroutine
     }
 }
 
-
 private fun parseDayMinutes(value: String?): Int? {
     if (value.isNullOrBlank()) return null
     val parts = value.trim().split(":")
@@ -559,50 +584,41 @@ private fun uvLevel(uvi: Double?): UvLevel = when {
 }
 
 @Composable
-private fun UvStrip(uvi: Double?) {
-    val lvl = uvLevel(uvi)
-    Surface(shape = RoundedCornerShape(14.dp), color = lvl.bg, modifier = Modifier.fillMaxWidth()) {
-        Text(lvl.text, style = MaterialTheme.typography.bodySmall, color = lvl.fg, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp))
+private fun AboutContent() {
+    Surface(shape = RoundedCornerShape(20.dp), color = Color.White, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFFFFF6E5))) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val sunCx = size.width * 0.5f
+                    val sunCy = size.height * 0.38f
+                    val sunR = 22.dp.toPx()
+                    val grassY = size.height * 0.78f
+                    for (i in 0 until 8) {
+                        val a = (i * 45).toDouble() * kotlin.math.PI / 180.0
+                        val x1 = sunCx + (sunR + 6.dp.toPx()) * kotlin.math.cos(a).toFloat()
+                        val y1 = sunCy + (sunR + 6.dp.toPx()) * kotlin.math.sin(a).toFloat()
+                        val x2 = sunCx + (sunR + 16.dp.toPx()) * kotlin.math.cos(a).toFloat()
+                        val y2 = sunCy + (sunR + 16.dp.toPx()) * kotlin.math.sin(a).toFloat()
+                        drawLine(SunAccent, Offset(x1, y1), Offset(x2, y2), strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
+                    }
+                    drawCircle(SunAccent, radius = sunR, center = Offset(sunCx, sunCy))
+                    drawRoundRect(Leaf, topLeft = Offset(0f, grassY), size = Size(size.width, size.height - grassY), cornerRadius = androidx.compose.ui.geometry.CornerRadius(12.dp.toPx()))
+                }
+            }
+            AboutSection("为什么关注每日日光", "自然光帮助调节昼夜节律、情绪与精力，也为维生素 D 合成提供主要来源。", listOf("规律接触白天光线，作息更稳定", "提升白天精神状态", "维生素 D 重要来源"))
+            AboutSection("手表如何估算日照与维 D", "手表用腕部光线传感器估算户外明亮时段，并结合紫外线指数粗略估算维生素 D。", listOf("光照强度超过阈值才计入累计", "离腕时不计入", "紫外线越高，估算权重越高"))
+            AboutSection("日光与防晒的平衡", "在补充光线的同时注意防晒，避免晒伤。", listOf("紫外线偏高时做好防晒", "尽量避开正午暴晒", "帽子、墨镜、防晒霜一起用"))
+            AboutSection("估算边界与注意事项", "日照分钟与维生素 D 均为估算值，仅供参考，非医学建议。", listOf("衣袖遮挡会偏低", "室内强灯不等于日光", "隔玻璃基本无紫外线", "系统省电可能延迟采样"))
+        }
     }
 }
 
 @Composable
-private fun SunArc(sunrise: String?, sunset: String?) {
-    val sr = parseDayMinutes(sunrise)
-    val ss = parseDayMinutes(sunset)
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Canvas(Modifier.fillMaxWidth().height(86.dp).clipToBounds()) {
-            val stroke = 2.dp.toPx()
-            val inset = stroke / 2
-            val cx = size.width / 2
-            val baseY = size.height - 12.dp.toPx()
-            val radius = minOf(size.width / 2 - 20.dp.toPx(), baseY - 10.dp.toPx()).coerceAtLeast(20f)
-            drawArc(Color(0xFFE2D9CC), 180f, 180f, false,
-                topLeft = Offset(cx - radius - inset, baseY - radius - inset),
-                size = Size(radius * 2 + stroke, radius * 2 + stroke),
-                style = Stroke(stroke, cap = StrokeCap.Round))
-            val nowMin = java.time.LocalTime.now().hour * 60 + java.time.LocalTime.now().minute
-            val fraction = if (sr != null && ss != null && ss > sr) {
-                ((nowMin - sr).toFloat() / (ss - sr)).coerceIn(0f, 1f)
-            } else null
-            if (fraction != null && fraction > 0f) {
-                drawArc(Brush.sweepGradient(listOf(SunGold, SunPrimary)), 180f, 180f * fraction, false,
-                    topLeft = Offset(cx - radius - inset, baseY - radius - inset),
-                    size = Size(radius * 2 + stroke, radius * 2 + stroke),
-                    style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round))
-                val angleRad = Math.toRadians((180.0 + 180.0 * fraction).toDouble())
-                val sx = cx + (radius + 2.dp.toPx()) * kotlin.math.cos(angleRad).toFloat()
-                val sy = baseY + (radius + 2.dp.toPx()) * kotlin.math.sin(angleRad).toFloat()
-                drawCircle(SunPrimary, radius = 5.dp.toPx(), center = Offset(sx, sy))
-            }
-        }
-        val label = when {
-            sr == null || ss == null -> "暂无日出日落信息"
-            java.time.LocalTime.now().hour * 60 + java.time.LocalTime.now().minute < sr -> "未日出"
-            java.time.LocalTime.now().hour * 60 + java.time.LocalTime.now().minute >= ss -> "已日落"
-            else -> "日出 $sunrise · 日落 $sunset"
-        }
-        Text(label, style = MaterialTheme.typography.labelSmall, color = Color(0xFF8A8177), textAlign = TextAlign.Center)
+private fun AboutSection(title: String, body: String, bullets: List<String>) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Ink)
+        Text(body, style = MaterialTheme.typography.bodyMedium, lineHeight = 20.sp, color = Ink)
+        bullets.forEach { Text("· $it", style = MaterialTheme.typography.bodyMedium, lineHeight = 20.sp, color = Ink) }
     }
 }
 
@@ -618,7 +634,7 @@ private fun SunArc(sunrise: String?, sunset: String?) {
                 if (value > 0f) {
                     val height = (value / maxValue * plotHeight).coerceAtLeast(2f)
                     drawRoundRect(
-                        color = if (value >= goal) Color(0xFF2E9E6B) else Color(0xFFF59E0B),
+                        color = if (value >= goal) Leaf else SunAccent,
                         topLeft = Offset(index * (barWidth + gap), size.height - height),
                         size = androidx.compose.ui.geometry.Size(barWidth, height),
                         cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()),
@@ -627,14 +643,13 @@ private fun SunArc(sunrise: String?, sunset: String?) {
                 }
             }
             val y = size.height - (goal / maxValue * plotHeight)
-            drawLine(Color(0xFFE07A2B), Offset(0f, y), Offset(size.width, y), strokeWidth = 1.2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f)))
-            drawLine(Color(0xFFD9D2C7), Offset(0f, size.height - 1.dp.toPx()), Offset(size.width, size.height - 1.dp.toPx()), strokeWidth = 1.dp.toPx())
+            drawLine(Color(0xFFD1D5DB), Offset(0f, y), Offset(size.width, y), strokeWidth = 1.2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f)))
+            drawLine(Track, Offset(0f, size.height - 1.dp.toPx()), Offset(size.width, size.height - 1.dp.toPx()), strokeWidth = 1.dp.toPx())
         }
-        // Even when there are no readings, keep the date axis visible for orientation.
         val tickIndices = if (days <= 7) history.indices.toList() else listOf(0, days / 4, days / 2, days * 3 / 4, days - 1)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             tickIndices.distinct().forEach { index ->
-                Text(history.getOrNull(index)?.first?.takeLast(5) ?: "", style = MaterialTheme.typography.labelSmall, fontSize = if (days > 7) 9.sp else 11.sp, color = Color(0xFF8A8177))
+                Text(history.getOrNull(index)?.first?.takeLast(5) ?: "", style = MaterialTheme.typography.labelSmall, fontSize = if (days > 7) 9.sp else 11.sp, color = Muted)
             }
         }
     }

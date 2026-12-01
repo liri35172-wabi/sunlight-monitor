@@ -93,6 +93,16 @@ class SunlightMathTest {
         assertEquals(true, stale.screenOffWakeEnabled)
     }
 
+    @Test fun estimatedVitaminDPercentUsesGoalRatioAndUvWeighting() {
+        assertEquals(100, SunlightMath.estimatedVitaminDPercent(1800, 30, null))
+        assertEquals(50, SunlightMath.estimatedVitaminDPercent(1800, 30, 0.5))
+        assertEquals(80, SunlightMath.estimatedVitaminDPercent(1800, 30, 2.0))
+        assertEquals(125, SunlightMath.estimatedVitaminDPercent(1800, 30, 7.0))
+        assertEquals(150, SunlightMath.estimatedVitaminDPercent(1800, 30, 9.0))
+        assertEquals(200, SunlightMath.estimatedVitaminDPercent(7200, 30, 9.0))
+        assertEquals(0, SunlightMath.estimatedVitaminDPercent(0, 30, 5.0))
+    }
+
     @Test fun duplicateHistoryDaysCollapseToMaximumAndKeepNewestThirty() {
         val dates = (0..30).map { java.time.LocalDate.of(2026, 10, 1).plusDays(it.toLong()).toString() to it.toLong() }
         val rows = dates + listOf("2026-10-15" to 55L, "2026-10-15" to 40L)
