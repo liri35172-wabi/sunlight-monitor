@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.sp
 import androidx.work.*
 import androidx.wear.compose.foundation.lazy.AutoCenteringParams
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
+import androidx.wear.compose.foundation.lazy.ScalingLazyColumnDefaults
+import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
@@ -52,10 +54,7 @@ class WearActivity : ComponentActivity() {
         if (android.os.Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
-        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
-            "sunlight_samples", ExistingPeriodicWorkPolicy.KEEP,
-            PeriodicWorkRequestBuilder<LightSampleWorker>(15, TimeUnit.MINUTES).build()
-        )
+        HighFreqSampleScheduler.reconcile(this)
         GoalReminderWorker.scheduleNext(this)
         setContent {
             var state by remember { mutableStateOf(SunlightStore.read(this)) }
@@ -66,10 +65,22 @@ class WearActivity : ComponentActivity() {
             var isSampling by remember { mutableStateOf(false) }
             var sampleMessage by remember { mutableStateOf("") }
             val scope = rememberCoroutineScope()
+            val listState = rememberScalingLazyListState()
+            fun updateSampling(interval: Int, wake: Boolean = state.screenOffWakeEnabled) {
+                state = SunlightStore.update(this@WearActivity) { it.copy(
+                    samplingIntervalMinutes = interval,
+                    screenOffWakeEnabled = interval != 15 && wake
+                ) }
+                SunlightSyncRouter.publish(this@WearActivity, state, StateSource.WATCH)
+                HighFreqSampleScheduler.reconcile(this@WearActivity)
+            }
             DisposableEffect(Unit) {
                 val prefs = getSharedPreferences("sunlight_state", MODE_PRIVATE)
-                val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+                val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
                     state = SunlightStore.read(this@WearActivity)
+                    if (key == "sampling_interval_minutes" || key == "screen_off_wake" || key == "sunrise" || key == "sunset") {
+                        HighFreqSampleScheduler.reconcile(this@WearActivity)
+                    }
                     androidx.wear.tiles.TileService.getUpdater(applicationContext).requestUpdate(SunlightTileService::class.java)
                     androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester.create(
                         applicationContext, android.content.ComponentName(applicationContext, SunlightComplicationService::class.java)
@@ -83,6 +94,8 @@ class WearActivity : ComponentActivity() {
             MaterialTheme {
                 Box(Modifier.fillMaxSize().background(WatchBlack)) {
                     ScalingLazyColumn(
+                        state = listState,
+                        flingBehavior = ScalingLazyColumnDefaults.snapFlingBehavior(listState),
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(horizontal = 26.dp, vertical = 28.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -124,7 +137,7 @@ class WearActivity : ComponentActivity() {
                                     catch (_: Exception) { LightSampleResult(null, null, sensorAvailable = true, timedOut = true) }
                                     sampleMessage = when {
                                         !result.sensorAvailable -> "没有光线传感器"
-                                        result.lux == null -> "没有有效读数（1.5 秒超时）"
+                                        result.lux == null -> "没有有效读数（2.5 秒超时）"
                                         else -> "${result.lux.toInt()} lx · ${if (result.lux >= state.thresholdLux) "达到阈值" else "低于阈值"} · ${when (result.worn) { true -> "已佩戴"; false -> "未佩戴"; null -> "佩戴状态未知" }}"
                                     }
                                     state = SunlightStore.read(this@WearActivity)
@@ -152,6 +165,21 @@ class WearActivity : ComponentActivity() {
                                 OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(thresholdLux = (it.thresholdLux + 100).coerceAtMost(20000)) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } }) { Text("阈值 +") }
                             }
                         }
+                        item { Text("实验性功能：高精度采样", color = WatchWhite, style = MaterialTheme.typography.titleMedium) }
+                        item { Text("高频模式用 AlarmManager 链式采样，仅日出至日落；充电时跳过。Android 省电模式可能延后闹钟，3/5 分钟不是准点保证，且更耗电。", color = Color(0xFFB8C4C0), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall) }
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                OutlinedButton(onClick = { updateSampling(15) }) { Text(if (state.samplingIntervalMinutes == 15) "✓ 标准 · 15 分钟" else "标准 · 15 分钟") }
+                                OutlinedButton(onClick = { updateSampling(5) }) { Text(if (state.samplingIntervalMinutes == 5) "✓ 高精度 · 5 分钟" else "高精度 · 5 分钟") }
+                                OutlinedButton(onClick = { updateSampling(3) }) { Text(if (state.samplingIntervalMinutes == 3) "✓ 高精度 · 3 分钟" else "高精度 · 3 分钟") }
+                            }
+                        }
+                        item {
+                            OutlinedButton(enabled = state.samplingIntervalMinutes != 15, onClick = {
+                                updateSampling(state.samplingIntervalMinutes, !state.screenOffWakeEnabled)
+                            }) { Text("息屏短时采样：${if (state.screenOffWakeEnabled) "开" else "关"}") }
+                        }
+                        item { Text("息屏选项默认关闭；开启后高频闹钟会尝试用最长 3 秒 CPU 唤醒锁静默读传感器，不主动点亮屏幕，也不保证绕过息屏传感器限制。关闭时息屏高频任务跳过；本版不会弹后台界面或造成闪屏。", color = Color(0xFF8A9B95), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall) }
                         item { Text("无 GMS 云同步", color = WatchWhite, style = MaterialTheme.typography.titleMedium) }
                         item { Text("在手机与手表分别填入同一 HTTPS 地址和 token。此配置只保存在本手表。", color = Color(0xFFB8C4C0), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall) }
                         item {

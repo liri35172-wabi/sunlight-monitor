@@ -53,6 +53,45 @@ class SunlightMathTest {
         assertEquals(2000, merged.thresholdLux)
     }
 
+    @Test fun samplingModeSelectionControlsAlarmAndScreenOffPolicy() {
+        assertEquals(true, SamplingPolicy.isHighFrequency(3))
+        assertEquals(true, SamplingPolicy.isHighFrequency(5))
+        assertEquals(false, SamplingPolicy.isHighFrequency(15))
+        assertEquals(true, SamplingPolicy.shouldReadWhenScreenOff(5, true))
+        assertEquals(false, SamplingPolicy.shouldReadWhenScreenOff(3, false))
+        assertEquals(false, SamplingPolicy.shouldReadWhenScreenOff(15, true))
+    }
+
+    @Test fun highFrequencyIntervalsUseBoundedCreditCaps() {
+        assertEquals(180L, SunlightMath.maxCreditSeconds(3))
+        assertEquals(300L, SunlightMath.maxCreditSeconds(5))
+        assertEquals(900L, SunlightMath.maxCreditSeconds(15))
+        assertEquals(180L, SunlightMath.accumulate(0, 2500f, 1800, 900, true, SunlightMath.maxCreditSeconds(3)))
+        assertEquals(300L, SunlightMath.accumulate(0, 2500f, 1800, 900, true, SunlightMath.maxCreditSeconds(5)))
+    }
+
+    @Test fun daylightSchedulerUsesDaylightAndSkipsNightAfterSunset() {
+        val date = java.time.LocalDate.of(2026, 12, 1)
+        val rise = "06:30"
+        val set = "17:15"
+        assertEquals(date.atTime(6, 30), SamplingDaylight.nextAlarm(date.atTime(5, 59), 3, rise, set))
+        assertEquals(date.atTime(12, 3), SamplingDaylight.nextAlarm(date.atTime(12, 0), 3, rise, set))
+        assertEquals(date.plusDays(1).atTime(6, 30), SamplingDaylight.nextAlarm(date.atTime(17, 14), 5, rise, set))
+        assertEquals(date.plusDays(1).atTime(6, 30), SamplingDaylight.nextAlarm(date.atTime(17, 15), 3, rise, set))
+        assertEquals(date.atTime(17, 50), SamplingDaylight.nextAlarm(date.atTime(17, 45), 5, "06:00", "18:00"))
+        assertEquals(date.plusDays(1).atTime(6, 0), SamplingDaylight.nextAlarm(date.atTime(17, 57), 5, "06:00", "18:00"))
+    }
+
+    @Test fun samplingPreferencesArePartOfTimestampedSettingsMerge() {
+        val base = SunState(day="2026-12-01", updatedAt=100, settingsAt=100)
+        val chosen = mergeSunStates(base, base.copy(updatedAt=200, settingsAt=200,
+            samplingIntervalMinutes=3, screenOffWakeEnabled=true), StateSource.MOBILE)
+        assertEquals(3, chosen.samplingIntervalMinutes)
+        assertEquals(true, chosen.screenOffWakeEnabled)
+        val stale = mergeSunStates(chosen, base.copy(updatedAt=300, settingsAt=150), StateSource.WATCH)
+        assertEquals(3, stale.samplingIntervalMinutes)
+        assertEquals(true, stale.screenOffWakeEnabled)
+    }
 
     @Test fun duplicateHistoryDaysCollapseToMaximumAndKeepNewestThirty() {
         val dates = (0..30).map { java.time.LocalDate.of(2026, 10, 1).plusDays(it.toLong()).toString() to it.toLong() }

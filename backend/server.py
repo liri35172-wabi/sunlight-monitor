@@ -57,6 +57,12 @@ def validate_state(value: object) -> dict:
         raise ValueError("sunrise must be a string or null")
     if sunset is not None and not isinstance(sunset, str):
         raise ValueError("sunset must be a string or null")
+    sample_interval = value.get("samplingIntervalMinutes", 15)
+    if isinstance(sample_interval, bool) or sample_interval not in (3, 5, 15):
+        raise ValueError("samplingIntervalMinutes must be 3, 5, or 15")
+    screen_off_wake = value.get("screenOffWakeEnabled", False)
+    if not isinstance(screen_off_wake, bool):
+        raise ValueError("screenOffWakeEnabled must be boolean")
     return {
         "day": day.isoformat(),
         "sunlightSeconds": integer("sunlightSeconds"),
@@ -71,6 +77,8 @@ def validate_state(value: object) -> dict:
         "luxAt": integer("luxAt") if "luxAt" in value else integer("updatedAt"),
         "weatherAt": integer("weatherAt") if "weatherAt" in value else integer("updatedAt"),
         "settingsAt": integer("settingsAt") if "settingsAt" in value else integer("updatedAt"),
+        "samplingIntervalMinutes": sample_interval,
+        "screenOffWakeEnabled": screen_off_wake,
     }
 
 
@@ -112,6 +120,8 @@ def merge_state(existing: dict | None, incoming: dict, source: str = "CLOUD") ->
     if incoming["settingsAt"] > existing["settingsAt"]:
         result["goalMinutes"] = incoming["goalMinutes"]
         result["thresholdLux"] = incoming["thresholdLux"]
+        result["samplingIntervalMinutes"] = incoming["samplingIntervalMinutes"]
+        result["screenOffWakeEnabled"] = incoming["screenOffWakeEnabled"]
         result["settingsAt"] = incoming["settingsAt"]
     result["sunlightAt"] = max(existing["sunlightAt"], incoming["sunlightAt"])
     result["updatedAt"] = max(existing["updatedAt"], incoming["updatedAt"])

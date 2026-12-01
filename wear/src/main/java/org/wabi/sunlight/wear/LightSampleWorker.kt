@@ -14,25 +14,40 @@ import java.time.Duration
 
 class LightSampleWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val result = LightSampler.sampleOnce(applicationContext)
-        val lux = result.lux ?: return Result.success()
-        val now = System.currentTimeMillis()
-        val prefs = applicationContext.getSharedPreferences("sample", Context.MODE_PRIVATE)
-        val last = prefs.getLong("last", now)
         val state = SunlightStore.read(applicationContext)
-        val currentTime = LocalTime.now()
-        val sunrise = parseTime(state.sunrise) ?: LocalTime.of(6, 0)
-        val sunset = parseTime(state.sunset) ?: LocalTime.of(18, 0)
-        val daylight = !currentTime.isBefore(sunrise) && currentTime.isBefore(sunset)
-        val eligible = daylight && result.worn != false
-        prefs.edit().putLong("last", now).apply()
-        val updated = SunlightStore.addSample(applicationContext, lux, ((now - last) / 1000).coerceIn(0, 900), eligible)
-        SunlightSyncRouter.publish(applicationContext, updated, StateSource.WATCH)
-        androidx.wear.tiles.TileService.getUpdater(applicationContext).requestUpdate(SunlightTileService::class.java)
-        androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester
-            .create(applicationContext, android.content.ComponentName(applicationContext, SunlightComplicationService::class.java))
-            .requestUpdateAll()
+        if (org.wabi.sunlight.shared.SamplingPolicy.isHighFrequency(state.samplingIntervalMinutes)) return Result.success()
+        SampleRunner.run(applicationContext, 15)
         return Result.success()
+    }
+}
+
+/** Shared execution for standard WorkManager and experimental chained-alarm samples. */
+internal object SampleRunner {
+    suspend fun run(context: Context, intervalMinutes: Int): Boolean {
+        val app = context.applicationContext
+        val before = SunlightStore.read(app)
+        val nowLocal = LocalDateTime.now()
+        val sunrise = parseTime(before.sunrise) ?: LocalTime.of(6, 0)
+        val sunset = parseTime(before.sunset) ?: LocalTime.of(18, 0)
+        val localTime = nowLocal.toLocalTime()
+        if (localTime.isBefore(sunrise) || !localTime.isBefore(sunset)) return false
+        val result = LightSampler.sampleOnce(app)
+        val lux = result.lux ?: return false
+        val now = System.currentTimeMillis()
+        val prefs = app.getSharedPreferences("sample", Context.MODE_PRIVATE)
+        val last = prefs.getLong("last", now)
+        val zone = java.time.ZoneId.systemDefault()
+        val lastLocal = java.time.Instant.ofEpochMilli(last).atZone(zone).toLocalDateTime()
+        val sameDayAfterSunrise = lastLocal.toLocalDate() == nowLocal.toLocalDate() && !lastLocal.toLocalTime().isBefore(sunrise)
+        val seconds = if (sameDayAfterSunrise) {
+            ((now - last) / 1000).coerceAtLeast(0).coerceAtMost(org.wabi.sunlight.shared.SunlightMath.maxCreditSeconds(intervalMinutes))
+        } else 0L
+        val eligible = result.worn != false
+        prefs.edit().putLong("last", now).apply()
+        val updated = SunlightStore.addSample(app, lux, seconds, eligible)
+        SunlightSyncRouter.publish(app, updated, StateSource.WATCH)
+        refreshWatchSurfaces(app)
+        return true
     }
 
     private fun parseTime(value: String?): LocalTime? = try {

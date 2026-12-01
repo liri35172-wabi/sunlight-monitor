@@ -18,14 +18,20 @@ class SunlightListener : WearableListenerService() {
     override fun onDataChanged(events: DataEventBuffer) {
         events.forEach { event ->
             if (event.type == DataEvent.TYPE_CHANGED && event.dataItem.uri.path == SunlightSync.PATH) {
-                SunlightStore.mergeIncoming(this, SunlightStore.fromMap(DataMapItem.fromDataItem(event.dataItem).dataMap), StateSource.MOBILE)
+                val before = SunlightStore.read(this)
+                val after = SunlightStore.mergeIncoming(this, SunlightStore.fromMap(DataMapItem.fromDataItem(event.dataItem).dataMap), StateSource.MOBILE)
+                if (before.samplingIntervalMinutes != after.samplingIntervalMinutes || before.screenOffWakeEnabled != after.screenOffWakeEnabled || before.sunrise != after.sunrise || before.sunset != after.sunset) HighFreqSampleScheduler.reconcile(this)
             }
         }
     }
 
     override fun onMessageReceived(event: MessageEvent) {
         when (event.path) {
-            SunlightSync.PATH -> SunlightStore.mergeIncoming(this, SunlightStore.fromMap(DataMap.fromByteArray(event.data)), StateSource.MOBILE)
+            SunlightSync.PATH -> {
+                val before = SunlightStore.read(this)
+                val after = SunlightStore.mergeIncoming(this, SunlightStore.fromMap(DataMap.fromByteArray(event.data)), StateSource.MOBILE)
+                if (before.samplingIntervalMinutes != after.samplingIntervalMinutes || before.screenOffWakeEnabled != after.screenOffWakeEnabled || before.sunrise != after.sunrise || before.sunset != after.sunset) HighFreqSampleScheduler.reconcile(this)
+            }
             "/sunlight/sample_now" -> serviceScope.launch { LightSampler.sampleOnce(applicationContext) }
         }
     }

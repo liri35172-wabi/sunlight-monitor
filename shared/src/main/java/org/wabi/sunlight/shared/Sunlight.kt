@@ -8,14 +8,47 @@ import com.google.android.gms.wearable.DataMap
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
 import org.json.JSONArray
 import org.json.JSONObject
 
+object SamplingPolicy {
+    fun isHighFrequency(intervalMinutes: Int): Boolean = intervalMinutes == 3 || intervalMinutes == 5
+    fun shouldReadWhenScreenOff(intervalMinutes: Int, screenOffWakeEnabled: Boolean): Boolean =
+        isHighFrequency(intervalMinutes) && screenOffWakeEnabled
+}
+
 object SunlightMath {
     /** Adds at most one sampling interval; an estimate, not measured UV exposure. */
-    fun accumulate(currentSeconds: Long, lux: Float, thresholdLux: Int, intervalSeconds: Long, eligible: Boolean): Long {
-        val credited = if (eligible && lux >= thresholdLux) intervalSeconds.coerceIn(0, 900) else 0L
+    fun maxCreditSeconds(intervalMinutes: Int): Long = when (intervalMinutes) {
+        3 -> 180L
+        5 -> 300L
+        else -> 900L
+    }
+
+    fun accumulate(currentSeconds: Long, lux: Float, thresholdLux: Int, intervalSeconds: Long, eligible: Boolean, maxSeconds: Long = 900L): Long {
+        val credited = if (eligible && lux >= thresholdLux) intervalSeconds.coerceIn(0, maxSeconds.coerceIn(0, 900)) else 0L
         return currentSeconds.coerceAtLeast(0) + credited
+    }
+}
+
+/** Pure local-time daylight boundary used by the alarm scheduler and unit tests. */
+object SamplingDaylight {
+    fun parse(value: String?, fallback: LocalTime): LocalTime = try {
+        value?.let { LocalTime.parse(it.substringAfter('T').take(5)) } ?: fallback
+    } catch (_: Exception) { fallback }
+
+    /** Returns the next eligible chained alarm; outside daylight it lands at sunrise. */
+    fun nextAlarm(now: LocalDateTime, intervalMinutes: Int, sunrise: String?, sunset: String?): LocalDateTime {
+        val rise = parse(sunrise, LocalTime.of(6, 0))
+        val set = parse(sunset, LocalTime.of(18, 0))
+        val todayRise = now.toLocalDate().atTime(rise)
+        val todaySet = now.toLocalDate().atTime(set)
+        if (now.isBefore(todayRise)) return todayRise
+        if (!now.isBefore(todaySet)) return now.toLocalDate().plusDays(1).atTime(rise)
+        val candidate = now.plusMinutes(intervalMinutes.coerceIn(3, 15).toLong())
+        return if (candidate.isBefore(todaySet)) candidate else now.toLocalDate().plusDays(1).atTime(rise)
     }
 }
 
@@ -42,7 +75,10 @@ data class SunState(
     val sunlightAt: Long = 0L,
     val luxAt: Long = 0L,
     val weatherAt: Long = 0L,
-    val settingsAt: Long = 0L
+    val settingsAt: Long = 0L,
+    /** 15=standard WorkManager, 5/3=experimental AlarmManager interval. */
+    val samplingIntervalMinutes: Int = 15,
+    val screenOffWakeEnabled: Boolean = false
 )
 
 /**
@@ -80,6 +116,8 @@ fun mergeSunStates(local: SunState, incoming: SunState, source: StateSource): Su
             goalMinutes = if (chooseSettings) incoming.goalMinutes else local.goalMinutes,
             thresholdLux = if (chooseSettings) incoming.thresholdLux else local.thresholdLux,
             settingsAt = maxOf(lSettingsAt, rSettingsAt),
+            samplingIntervalMinutes = if (chooseSettings) incoming.samplingIntervalMinutes else local.samplingIntervalMinutes,
+            screenOffWakeEnabled = if (chooseSettings) incoming.screenOffWakeEnabled else local.screenOffWakeEnabled,
             updatedAt = maxOf(local.updatedAt, incoming.updatedAt)
         )
     }
@@ -102,6 +140,8 @@ fun mergeSunStates(local: SunState, incoming: SunState, source: StateSource): Su
         goalMinutes = if (chooseSettings) incoming.goalMinutes else local.goalMinutes,
         thresholdLux = if (chooseSettings) incoming.thresholdLux else local.thresholdLux,
         settingsAt = maxOf(lSettingsAt, rSettingsAt),
+        samplingIntervalMinutes = if (chooseSettings) incoming.samplingIntervalMinutes else local.samplingIntervalMinutes,
+        screenOffWakeEnabled = if (chooseSettings) incoming.screenOffWakeEnabled else local.screenOffWakeEnabled,
         updatedAt = maxOf(local.updatedAt, incoming.updatedAt)
     )
 }
@@ -143,7 +183,7 @@ object SunlightStore {
             sunlightAt = if (transformed.sunlightSeconds != old.sunlightSeconds) now else old.sunlightAt.takeIf { it > 0 } ?: old.updatedAt,
             luxAt = if (transformed.latestLux != old.latestLux) now else old.luxAt.takeIf { it > 0 } ?: old.updatedAt,
             weatherAt = if (transformed.uvi != old.uvi || transformed.sunrise != old.sunrise || transformed.sunset != old.sunset) now else old.weatherAt.takeIf { it > 0 } ?: old.updatedAt,
-            settingsAt = if (transformed.goalMinutes != old.goalMinutes || transformed.thresholdLux != old.thresholdLux) now else old.settingsAt.takeIf { it > 0 } ?: old.updatedAt
+            settingsAt = if (transformed.goalMinutes != old.goalMinutes || transformed.thresholdLux != old.thresholdLux || transformed.samplingIntervalMinutes != old.samplingIntervalMinutes || transformed.screenOffWakeEnabled != old.screenOffWakeEnabled) now else old.settingsAt.takeIf { it > 0 } ?: old.updatedAt
         )
         persist(p, next)
         saveTodayHistory(p, next)
@@ -173,7 +213,9 @@ object SunlightStore {
             uvi = if (p.contains("uvi")) p.getFloat("uvi", 0f).toDouble() else null,
             sunrise = p.getString("sunrise", null), sunset = p.getString("sunset", null), updatedAt = updated,
             sunlightAt = p.getLong("sunlight_at", updated), luxAt = p.getLong("lux_at", updated),
-            weatherAt = p.getLong("weather_at", updated), settingsAt = p.getLong("settings_at", updated)
+            weatherAt = p.getLong("weather_at", updated), settingsAt = p.getLong("settings_at", updated),
+            samplingIntervalMinutes = p.getInt("sampling_interval_minutes", 15),
+            screenOffWakeEnabled = p.getBoolean("screen_off_wake", false)
         )
     }
 
@@ -185,6 +227,8 @@ object SunlightStore {
             .putLong("weather_at", state.weatherAt).putLong("settings_at", state.settingsAt).apply {
                 state.uvi?.let { putFloat("uvi", it.toFloat()) } ?: remove("uvi")
                 putString("sunrise", state.sunrise).putString("sunset", state.sunset)
+                putInt("sampling_interval_minutes", state.samplingIntervalMinutes)
+                putBoolean("screen_off_wake", state.screenOffWakeEnabled)
             }.apply()
     }
 
@@ -223,13 +267,14 @@ object SunlightStore {
 
     fun addSample(context: Context, lux: Float, seconds: Long, eligible: Boolean): SunState =
         update(context) { old -> old.copy(latestLux = lux,
-            sunlightSeconds = old.sunlightSeconds + if (eligible && lux >= old.thresholdLux) seconds.coerceIn(0, 900) else 0) }
+            sunlightSeconds = old.sunlightSeconds + if (eligible && lux >= old.thresholdLux) seconds.coerceIn(0, SunlightMath.maxCreditSeconds(old.samplingIntervalMinutes)) else 0) }
 
     fun toMap(s: SunState) = DataMap().apply {
         putString("day", s.day); putLong("seconds", s.sunlightSeconds); putInt("goal", s.goalMinutes)
         putInt("threshold", s.thresholdLux); putFloat("lux", s.latestLux); putLong("updated", s.updatedAt)
         putLong("sunlightAt", s.sunlightAt); putLong("luxAt", s.luxAt)
         putLong("weatherAt", s.weatherAt); putLong("settingsAt", s.settingsAt)
+        putInt("samplingIntervalMinutes", s.samplingIntervalMinutes); putBoolean("screenOffWakeEnabled", s.screenOffWakeEnabled)
         s.uvi?.let { putDouble("uvi", it) }; s.sunrise?.let { putString("sunrise", it) }; s.sunset?.let { putString("sunset", it) }
     }
 
@@ -239,7 +284,9 @@ object SunlightStore {
         uvi = if (m.containsKey("uvi")) m.getDouble("uvi") else null, sunrise = m.getString("sunrise"), sunset = m.getString("sunset"),
         updatedAt = m.getLong("updated"), sunlightAt = m.getLong("sunlightAt", m.getLong("updated")),
         luxAt = m.getLong("luxAt", m.getLong("updated")), weatherAt = m.getLong("weatherAt", m.getLong("updated")),
-        settingsAt = m.getLong("settingsAt", m.getLong("updated"))
+        settingsAt = m.getLong("settingsAt", m.getLong("updated")),
+        samplingIntervalMinutes = m.getInt("samplingIntervalMinutes", 15),
+        screenOffWakeEnabled = m.getBoolean("screenOffWakeEnabled", false)
     )
 }
 

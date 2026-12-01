@@ -141,6 +141,33 @@ class MainActivity : ComponentActivity() {
                         else locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
                     }) { Text("更新天气") }
                 }
+                HorizontalDivider()
+                Text("实验性功能：高精度采样", style = MaterialTheme.typography.titleMedium)
+                Text("标准模式每 15 分钟由 WorkManager 采样；高精度模式用 AlarmManager 链式采样，只安排在日出至日落并在充电时跳过。更频繁会增加耗电；Doze 可能延后 3/5 分钟闹钟，不保证准点。息屏选项开启后高频任务会尝试短时静默采样；关闭时息屏任务跳过。本版不强制点亮屏幕，也不能保证系统允许屏下光感。", style = MaterialTheme.typography.bodySmall)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FilterChip(selected = state.samplingIntervalMinutes == 15, onClick = {
+                        state = SunlightStore.update(this@MainActivity) { it.copy(samplingIntervalMinutes = 15, screenOffWakeEnabled = false) }
+                            .also { SunlightSyncRouter.publish(this@MainActivity, it, StateSource.MOBILE) }
+                    }, label = { Text("15 分") })
+                    FilterChip(selected = state.samplingIntervalMinutes == 5, onClick = {
+                        state = SunlightStore.update(this@MainActivity) { it.copy(samplingIntervalMinutes = 5) }
+                            .also { SunlightSyncRouter.publish(this@MainActivity, it, StateSource.MOBILE) }
+                    }, label = { Text("5 分") })
+                    FilterChip(selected = state.samplingIntervalMinutes == 3, onClick = {
+                        state = SunlightStore.update(this@MainActivity) { it.copy(samplingIntervalMinutes = 3) }
+                            .also { SunlightSyncRouter.publish(this@MainActivity, it, StateSource.MOBILE) }
+                    }, label = { Text("3 分") })
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text("息屏短时采样（默认关闭）", style = MaterialTheme.typography.bodyMedium)
+                    Switch(checked = state.screenOffWakeEnabled && state.samplingIntervalMinutes != 15,
+                        enabled = state.samplingIntervalMinutes != 15,
+                        onCheckedChange = { enabled ->
+                            state = SunlightStore.update(this@MainActivity) { it.copy(screenOffWakeEnabled = enabled) }
+                                .also { SunlightSyncRouter.publish(this@MainActivity, it, StateSource.MOBILE) }
+                        })
+                }
+                Text("设置会同步到手表；若仅本机存储可用，则此项不会影响手表调度。开启后仅对息屏高频任务尝试最长 3 秒 CPU 唤醒锁；不点亮屏幕、不弹界面，系统仍可能禁用传感器。", style = MaterialTheme.typography.bodySmall)
                 Text(weatherMessage, style = MaterialTheme.typography.bodySmall)
                 Text("日照分钟为稀疏腕部光照采样的估算值，不等于 UV 剂量或医学建议。", style = MaterialTheme.typography.bodySmall)
                 HorizontalDivider()

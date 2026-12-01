@@ -14,6 +14,7 @@ STATE = {
     "thresholdLux": 1800, "latestLux": 2050.5, "uvi": 3.2,
     "sunrise": "06:20", "sunset": "17:10", "updatedAt": 100,
     "sunlightAt": 80, "luxAt": 90, "weatherAt": 95, "settingsAt": 70,
+    "samplingIntervalMinutes": 15, "screenOffWakeEnabled": False,
 }
 
 
@@ -102,12 +103,14 @@ class RelayTests(unittest.TestCase):
         self.request("PUT", payload=first)
         mobile = dict(STATE, sunlightSeconds=0, latestLux=0.0, uvi=6.1, sunrise="06:30", sunset="17:20",
                      updatedAt=300, sunlightAt=100, luxAt=100, weatherAt=300, settingsAt=250,
-                     goalMinutes=45, thresholdLux=2000, source="MOBILE")
+                     goalMinutes=45, thresholdLux=2000, samplingIntervalMinutes=3,
+                     screenOffWakeEnabled=True, source="MOBILE")
         merged = self.request("PUT", payload=mobile)[1]
         self.assertEqual(merged["sunlightSeconds"], 1200)
         self.assertEqual(merged["latestLux"], 2400.0)
         self.assertEqual((merged["uvi"], merged["sunrise"], merged["sunset"]), (6.1, "06:30", "17:20"))
         self.assertEqual((merged["goalMinutes"], merged["thresholdLux"]), (45, 2000))
+        self.assertEqual((merged["samplingIntervalMinutes"], merged["screenOffWakeEnabled"]), (3, True))
 
     def test_day_rollover_replaces_daily_sunlight_without_duplicate_day_keys(self):
         tomorrow = dict(STATE, day="2026-12-02", sunlightSeconds=60, updatedAt=200,
