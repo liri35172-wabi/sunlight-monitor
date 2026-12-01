@@ -53,8 +53,8 @@ object CloudSyncClient {
             !prefs.getString("cloud_token_cipher", null).isNullOrBlank()
     }
 
-    /** PUT local state, then GET the latest server state; the newest update timestamp wins. */
-    fun sync(context: Context, local: SunState = SunlightStore.read(context), onComplete: ((Boolean) -> Unit)? = null) {
+    /** PUT returns the merged relay state, so one request is sufficient. */
+    fun sync(context: Context, local: SunState = SunlightStore.read(context), source: StateSource = StateSource.MOBILE, onComplete: ((Boolean) -> Unit)? = null) {
         val app = context.applicationContext
         executor.execute {
             var succeeded = false
@@ -63,10 +63,9 @@ object CloudSyncClient {
                 val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 val token = prefs.getString("cloud_token_cipher", null)?.let(::decryptToken)
                     ?: return@execute
-                request(base + "/v1/sunlight/state", "PUT", token, encode(local))
-                val remoteBody = request(base + "/v1/sunlight/state", "GET", token, null)
-                val remote = decode(JSONObject(remoteBody))
-                if (remote.day == local.day && remote.updatedAt > local.updatedAt) SunlightStore.update(app) { remote }
+                val mergedBody = request(base + "/v1/sunlight/state", "PUT", token, encode(local, source))
+                val remote = decode(JSONObject(mergedBody))
+                SunlightStore.mergeIncoming(app, remote, StateSource.CLOUD)
                 prefs.edit().putLong("cloud_last_success_at", System.currentTimeMillis()).apply()
                 succeeded = true
             } catch (e: Exception) {
@@ -127,10 +126,12 @@ object CloudSyncClient {
         } finally { connection.disconnect() }
     }
 
-    private fun encode(s: SunState) = JSONObject().apply {
+    private fun encode(s: SunState, source: StateSource) = JSONObject().apply {
         put("day", s.day); put("sunlightSeconds", s.sunlightSeconds); put("goalMinutes", s.goalMinutes)
         put("thresholdLux", s.thresholdLux); put("latestLux", s.latestLux.toDouble()); put("uvi", s.uvi)
         put("sunrise", s.sunrise); put("sunset", s.sunset); put("updatedAt", s.updatedAt)
+        put("sunlightAt", s.sunlightAt); put("luxAt", s.luxAt); put("weatherAt", s.weatherAt); put("settingsAt", s.settingsAt)
+        put("source", source.name)
     }.toString()
 
     private fun decode(o: JSONObject) = SunState(
@@ -140,19 +141,58 @@ object CloudSyncClient {
         uvi = if (o.isNull("uvi")) null else o.optDouble("uvi"),
         sunrise = o.optString("sunrise").takeUnless { it == "null" || it.isBlank() },
         sunset = o.optString("sunset").takeUnless { it == "null" || it.isBlank() },
-        updatedAt = o.optLong("updatedAt")
+        updatedAt = o.optLong("updatedAt"), sunlightAt = o.optLong("sunlightAt", o.optLong("updatedAt")),
+        luxAt = o.optLong("luxAt", o.optLong("updatedAt")), weatherAt = o.optLong("weatherAt", o.optLong("updatedAt")),
+        settingsAt = o.optLong("settingsAt", o.optLong("updatedAt"))
     )
 }
 
-/** Uses the Wear Data Layer when available; otherwise tries the explicitly configured relay. */
+/** Uses Wear Data Layer on paired GMS devices and HTTPS relay as fallback. */
 object SunlightSyncRouter {
-    fun publish(context: Context, state: SunState) {
-        val gmsAvailable = try {
-            GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) == ConnectionResult.SUCCESS
-        } catch (_: Exception) { false }
-        if (gmsAvailable) {
-            try { SunlightSync.publish(context, state); return } catch (e: Exception) { Log.w("SunlightSync", "Data Layer unavailable", e) }
+    private fun hasGms(context: Context): Boolean = try {
+        GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) == ConnectionResult.SUCCESS
+    } catch (_: Exception) { false }
+
+    fun publish(context: Context, state: SunState, source: StateSource = StateSource.MOBILE) {
+        if (!hasGms(context)) {
+            CloudSyncClient.sync(context, state, source)
+            return
         }
-        CloudSyncClient.sync(context, state)
+        try {
+            SunlightSync.publish(context, state)
+                .addOnFailureListener { error ->
+                    Log.w("SunlightSync", "Data Layer update failed", error)
+                    if (CloudSyncClient.isConfigured(context)) CloudSyncClient.sync(context, state, source)
+                }
+        } catch (e: Exception) {
+            Log.w("SunlightSync", "Data Layer unavailable", e)
+            if (CloudSyncClient.isConfigured(context)) CloudSyncClient.sync(context, state, source)
+        }
+    }
+
+    /** Explicitly syncs over the available route and reports completion to the screen. */
+    fun syncNow(context: Context, state: SunState, source: StateSource, onComplete: (Boolean, String) -> Unit) {
+        if (!hasGms(context)) {
+            if (!CloudSyncClient.isConfigured(context)) { onComplete(false, "当前没有可用的 Wear Data Layer 或云同步配置") ; return }
+            CloudSyncClient.sync(context, state, source) { ok ->
+                onComplete(ok, if (ok) "云同步成功" else "同步失败；检查 HTTPS 服务、地址、token 和网络")
+            }
+            return
+        }
+        try {
+            SunlightSync.publish(context, state)
+                .addOnSuccessListener { onComplete(true, "已通过 Wear Data Layer 发起同步") }
+                .addOnFailureListener { error ->
+                    Log.w("SunlightSync", "Data Layer sync failed", error)
+                    if (CloudSyncClient.isConfigured(context)) CloudSyncClient.sync(context, state, source) { ok ->
+                        onComplete(ok, if (ok) "Data Layer 不可用，云同步成功" else "蓝牙/云同步都未完成")
+                    } else onComplete(false, "Wear Data Layer 同步失败；请确认手表已配对")
+                }
+        } catch (e: Exception) {
+            Log.w("SunlightSync", "Data Layer sync unavailable", e)
+            if (CloudSyncClient.isConfigured(context)) CloudSyncClient.sync(context, state, source) { ok ->
+                onComplete(ok, if (ok) "Data Layer 不可用，云同步成功" else "蓝牙/云同步都未完成")
+            } else onComplete(false, "Wear Data Layer 同步失败；请确认手表已配对")
+        }
     }
 }

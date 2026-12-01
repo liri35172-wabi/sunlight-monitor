@@ -17,32 +17,37 @@ import java.time.LocalTime
 import java.time.LocalDateTime
 import java.time.Duration
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 class LightSampleWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val manager = applicationContext.getSystemService(Context.SENSOR_SERVICE) as SensorManager
         val light = manager.getDefaultSensor(Sensor.TYPE_LIGHT) ?: return Result.success()
         val offBody = manager.getDefaultSensor(Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT)
-        var lux = 0f; var onBody = offBody == null
+        val lux = AtomicReference<Float?>(null)
+        val onBody = AtomicBoolean(offBody == null)
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
-                if (event.sensor.type == Sensor.TYPE_LIGHT) lux = event.values.firstOrNull() ?: 0f
-                if (event.sensor.type == Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT) onBody = (event.values.firstOrNull() ?: 0f) > 0.5f
+                if (event.sensor.type == Sensor.TYPE_LIGHT) event.values.firstOrNull()?.takeIf { it.isFinite() && it >= 0f }?.let(lux::set)
+                if (event.sensor.type == Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT) onBody.set((event.values.firstOrNull() ?: 0f) > 0.5f)
             }
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
         }
         manager.registerListener(listener, light, SensorManager.SENSOR_DELAY_NORMAL)
         offBody?.let { manager.registerListener(listener, it, SensorManager.SENSOR_DELAY_NORMAL) }
         try { delay(1200) } finally { manager.unregisterListener(listener) }
+        val sampledLux = lux.get() ?: return Result.success()
         val now = System.currentTimeMillis(); val prefs = applicationContext.getSharedPreferences("sample", Context.MODE_PRIVATE)
-        val last = prefs.getLong("last", now - 900_000L); prefs.edit().putLong("last", now).apply()
+        val last = prefs.getLong("last", now)
         val s = SunlightStore.read(applicationContext)
         val t = LocalTime.now()
         val sunrise = parseTime(s.sunrise) ?: LocalTime.of(6,0); val sunset = parseTime(s.sunset) ?: LocalTime.of(18,0)
         val daylight = !t.isBefore(sunrise) && t.isBefore(sunset)
-        val eligible = daylight && onBody
-        val updated = SunlightStore.addSample(applicationContext, lux, ((now-last)/1000).coerceIn(0,900), eligible)
-        SunlightSyncRouter.publish(applicationContext, updated)
+        val eligible = daylight && onBody.get()
+        prefs.edit().putLong("last", now).apply()
+        val updated = SunlightStore.addSample(applicationContext, sampledLux, ((now-last)/1000).coerceIn(0,900), eligible)
+        SunlightSyncRouter.publish(applicationContext, updated, StateSource.WATCH)
         androidx.wear.tiles.TileService.getUpdater(applicationContext).requestUpdate(SunlightTileService::class.java)
         androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester
             .create(applicationContext, android.content.ComponentName(applicationContext, SunlightComplicationService::class.java))
@@ -68,7 +73,10 @@ class GoalReminderWorker(context: Context, params: WorkerParameters) : Coroutine
     companion object {
         fun scheduleNext(context: Context) {
             val now = LocalDateTime.now()
-            var at = now.toLocalDate().atTime(20, 30)
+            val state = SunlightStore.read(context)
+            val sunset = try { state.sunset?.let { LocalTime.parse(it.take(5)) } } catch (_: Exception) { null }
+            val reminderTime = (sunset ?: LocalTime.of(17, 0)).minusHours(2).coerceAtLeast(LocalTime.of(15, 0))
+            var at = now.toLocalDate().atTime(reminderTime)
             if (!at.isAfter(now)) at = at.plusDays(1)
             val delay = Duration.between(now, at).toMillis().coerceAtLeast(1000)
             val request = androidx.work.OneTimeWorkRequestBuilder<GoalReminderWorker>()

@@ -15,4 +15,52 @@ class SunlightMathTest {
         assertEquals(900L, SunlightMath.accumulate(0, 2_000f, 1_800, 3_600, true))
         assertEquals(0L, SunlightMath.accumulate(-10, 2_000f, 1_800, -4, true))
     }
+
+    @Test fun watchUpdateCannotEraseSameDaySunlightOrPhoneWeather() {
+        val phone = SunState(day="2026-12-01", sunlightSeconds=900, latestLux=2200f, uvi=4.2,
+            sunrise="06:20", sunset="17:10", updatedAt=300, sunlightAt=200, luxAt=250, weatherAt=280, settingsAt=100)
+        val staleWatch = SunState(day="2026-12-01", sunlightSeconds=0, latestLux=900f, uvi=null,
+            sunrise=null, sunset=null, updatedAt=400, sunlightAt=180, luxAt=350, weatherAt=400, settingsAt=90)
+        val merged = mergeSunStates(phone, staleWatch, StateSource.WATCH)
+        assertEquals(900L, merged.sunlightSeconds)
+        assertEquals(900f, merged.latestLux)
+        assertEquals(4.2, merged.uvi!!, 0.001)
+        assertEquals("06:20", merged.sunrise)
+    }
+
+    @Test fun mobileWeatherAndNewSettingsMergeWithoutReplacingWatchLight() {
+        val watch = SunState(day="2026-12-01", sunlightSeconds=1200, latestLux=2400f, uvi=2.0,
+            sunrise="06:00", sunset="17:00", updatedAt=200, sunlightAt=190, luxAt=200, weatherAt=150, settingsAt=100)
+        val mobile = SunState(day="2026-12-01", sunlightSeconds=0, latestLux=0f, uvi=6.0,
+            sunrise="06:30", sunset="17:20", goalMinutes=45, thresholdLux=2000,
+            updatedAt=300, sunlightAt=100, luxAt=100, weatherAt=300, settingsAt=250)
+        val merged = mergeSunStates(watch, mobile, StateSource.MOBILE)
+        assertEquals(1200L, merged.sunlightSeconds)
+        assertEquals(2400f, merged.latestLux)
+        assertEquals(6.0, merged.uvi!!, 0.001)
+        assertEquals(45, merged.goalMinutes)
+        assertEquals(2000, merged.thresholdLux)
+    }
+
+    @Test fun sameDaySunlightIsMonotonicAndSettingsUseTheirOwnTimestamp() {
+        val current = SunState(day="2026-12-01", sunlightSeconds=1800, goalMinutes=40, thresholdLux=2000,
+            updatedAt=500, sunlightAt=300, settingsAt=400)
+        val stale = SunState(day="2026-12-01", sunlightSeconds=900, goalMinutes=30, thresholdLux=1800,
+            updatedAt=600, sunlightAt=250, settingsAt=350)
+        val merged = mergeSunStates(current, stale, StateSource.CLOUD)
+        assertEquals(1800L, merged.sunlightSeconds)
+        assertEquals(40, merged.goalMinutes)
+        assertEquals(2000, merged.thresholdLux)
+    }
+
+
+    @Test fun duplicateHistoryDaysCollapseToMaximumAndKeepNewestThirty() {
+        val dates = (0..30).map { java.time.LocalDate.of(2026, 10, 1).plusDays(it.toLong()).toString() to it.toLong() }
+        val rows = dates + listOf("2026-10-15" to 55L, "2026-10-15" to 40L)
+        val result = deduplicateHistory(rows)
+        assertEquals(30, result.size)
+        assertEquals(55L, result.first { it.first == "2026-10-15" }.second)
+        assertEquals("2026-10-02", result.first().first)
+    }
+
 }

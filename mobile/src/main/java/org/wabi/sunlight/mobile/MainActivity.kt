@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.lifecycleScope
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -19,7 +20,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.work.*
+import androidx.glance.appwidget.updateAll
 import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
+import kotlinx.coroutines.launch
 import org.wabi.sunlight.shared.*
 import java.net.URL
 import java.net.URLEncoder
@@ -31,11 +36,29 @@ import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
-    private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) refreshWeather() }
+    private var pendingWeatherResult: ((String) -> Unit)? = null
+    private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) refreshWeather { pendingWeatherResult?.invoke(it); pendingWeatherResult = null }
+        else { pendingWeatherResult?.invoke("需要定位权限才能获取本地天气"); pendingWeatherResult = null }
+    }
     private val noticePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState)
         if (android.os.Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) noticePermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+            "sunlight_weather_refresh", ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<WeatherWorker>(6, TimeUnit.HOURS)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
+        )
         setContent { var state by remember { mutableStateOf(SunlightStore.read(this)) }; var range by remember { mutableIntStateOf(7) }
+            var weatherMessage by remember { mutableStateOf("") }
+            DisposableEffect(Unit) {
+                val prefs = getSharedPreferences("sunlight_state", MODE_PRIVATE)
+                val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+                    state = SunlightStore.read(this@MainActivity)
+                }
+                prefs.registerOnSharedPreferenceChangeListener(listener)
+                onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+            }
             var lastSyncAt by remember { mutableStateOf(CloudSyncClient.lastSuccessfulSyncAt(this)) }
             var syncMessage by remember { mutableStateOf("") }
             var cloudUrl by remember { mutableStateOf(CloudSyncClient.configuredBaseUrl(this) ?: "") }
@@ -46,17 +69,17 @@ class MainActivity : ComponentActivity() {
                 Text("${state.sunlightSeconds / 60} / ${state.goalMinutes} 分钟", style = MaterialTheme.typography.headlineLarge)
                 LinearProgressIndicator(progress = { (state.sunlightSeconds / 60f / state.goalMinutes).coerceIn(0f,1f) }, modifier = Modifier.fillMaxWidth())
                 Text("手表最近光照：${state.latestLux.toInt()} lx · 阈值 ${state.thresholdLux} lx")
-                Text("本机上次成功同步：${lastSyncAt?.let { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(it)) } ?: "暂无"}", style = MaterialTheme.typography.bodySmall)
+                Text("上次云中继成功：${lastSyncAt?.let { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(it)) } ?: "暂无"}", style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Button(enabled = CloudSyncClient.isConfigured(this@MainActivity), onClick = {
+                    Button(onClick = {
                         syncMessage = "正在同步…"
-                        CloudSyncClient.sync(this@MainActivity, state) { ok ->
+                        SunlightSyncRouter.syncNow(this@MainActivity, SunlightStore.read(this@MainActivity), StateSource.MOBILE) { ok, message ->
                             lastSyncAt = CloudSyncClient.lastSuccessfulSyncAt(this@MainActivity)
                             state = SunlightStore.read(this@MainActivity)
-                            syncMessage = if (ok) "本机云同步成功" else "同步失败；检查 HTTPS 服务、地址、token 和网络"
+                            syncMessage = message
                         }
                     }) { Text("立即同步") }
-                    Text(syncMessage.ifBlank { if (CloudSyncClient.isConfigured(this@MainActivity)) "" else "请先在下方保存云配置" }, style = MaterialTheme.typography.bodySmall)
+                    Text(syncMessage, style = MaterialTheme.typography.bodySmall)
                 }
                 Text("紫外线指数：${state.uvi?.let { String.format("%.1f", it) } ?: "等待定位更新"}")
                 Text("日出 ${state.sunrise ?: "—"} · 日落 ${state.sunset ?: "—"}")
@@ -74,8 +97,15 @@ class MainActivity : ComponentActivity() {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { SunlightStore.update(this@MainActivity) { it.copy(goalMinutes = (it.goalMinutes - 5).coerceAtLeast(5)) }.also { state = it; SunlightSyncRouter.publish(this@MainActivity,it) } }) { Text("目标 −") }
                     Button(onClick = { SunlightStore.update(this@MainActivity) { it.copy(goalMinutes = it.goalMinutes + 5) }.also { state = it; SunlightSyncRouter.publish(this@MainActivity,it) } }) { Text("目标 +") }
-                    Button(onClick = { state = SunlightStore.read(this@MainActivity); if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) refreshWeather() else locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }) { Text("更新天气") }
+                    Button(onClick = {
+                        state = SunlightStore.read(this@MainActivity)
+                        weatherMessage = "正在获取位置与天气…"
+                        pendingWeatherResult = { weatherMessage = it }
+                        if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) refreshWeather { weatherMessage = it }
+                        else locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                    }) { Text("更新天气") }
                 }
+                Text(weatherMessage, style = MaterialTheme.typography.bodySmall)
                 Text("日照分钟为稀疏腕部光照采样的估算值，不等于 UV 剂量或医学建议。", style = MaterialTheme.typography.bodySmall)
                 HorizontalDivider()
                 Text("无 GMS 云同步", style = MaterialTheme.typography.titleMedium)
@@ -95,9 +125,17 @@ class MainActivity : ComponentActivity() {
             } } }
         }
     }
-    private fun refreshWeather() {
-        val location = WeatherWorker.lastKnownLocation(this)
-        if (location != null) WeatherWorker.fetchAndSave(this, location.latitude, location.longitude)
+    private fun refreshWeather(onResult: (String) -> Unit = {}) {
+        lifecycleScope.launch {
+            try {
+                val location = WeatherWorker.resolveLocation(this@MainActivity)
+                    ?: throw IllegalStateException("暂时无法定位；请开启定位后重试")
+                WeatherWorker.fetchAndSave(this@MainActivity, location.latitude, location.longitude)
+                onResult("天气已更新")
+            } catch (e: Exception) {
+                onResult(e.message ?: "天气更新失败，请检查定位与网络")
+            }
+        }
     }
 }
 
@@ -105,11 +143,12 @@ class WeatherWorker(c: android.content.Context, p: WorkerParameters) : Coroutine
     override suspend fun doWork(): Result {
         return try {
             if (ContextCompat.checkSelfPermission(applicationContext, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) return Result.success()
-            val loc = lastKnownLocation(applicationContext) ?: return Result.retry()
-            fetchAndSave(applicationContext, loc.latitude, loc.longitude)
+            val location = resolveLocation(applicationContext) ?: return Result.retry()
+            fetchAndSave(applicationContext, location.latitude, location.longitude)
             Result.success()
         } catch (_: Exception) { Result.retry() }
     }
+
     companion object {
         fun lastKnownLocation(context: android.content.Context): android.location.Location? {
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) return null
@@ -117,15 +156,28 @@ class WeatherWorker(c: android.content.Context, p: WorkerParameters) : Coroutine
             return manager.getProviders(true).mapNotNull { provider -> try { manager.getLastKnownLocation(provider) } catch (_: SecurityException) { null } }
                 .maxByOrNull { it.time }
         }
-        fun fetchAndSave(context: android.content.Context, lat: Double, lon: Double) {
-            Thread {
-                try {
-                    val url = "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=uv_index&daily=sunrise,sunset&timezone=auto&forecast_days=1"
-                    val json = JSONObject(URL(url).readText())
-                    val s = SunlightStore.update(context) { it.copy(uvi = json.getJSONObject("current").optDouble("uv_index"), sunrise = json.getJSONObject("daily").getJSONArray("sunrise").getString(0).takeLast(5), sunset = json.getJSONObject("daily").getJSONArray("sunset").getString(0).takeLast(5), updatedAt = System.currentTimeMillis()) }
-                    SunlightSyncRouter.publish(context, s)
-                } catch (_: Exception) { }
-            }.start()
+
+        suspend fun resolveLocation(context: android.content.Context): android.location.Location? {
+            lastKnownLocation(context)?.let { return it }
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) return null
+            return try {
+                LocationServices.getFusedLocationProviderClient(context)
+                    .getCurrentLocation(Priority.PRIORITY_LOW_POWER, CancellationTokenSource().token).awaitCompat()
+            } catch (_: Exception) { null }
+        }
+
+        suspend fun fetchAndSave(context: android.content.Context, lat: Double, lon: Double) {
+            val state = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val url = "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=uv_index&daily=sunrise,sunset&timezone=auto&forecast_days=1"
+                val json = JSONObject(URL(url).readText())
+                SunlightStore.update(context) { it.copy(
+                    uvi = json.getJSONObject("current").optDouble("uv_index"),
+                    sunrise = json.getJSONObject("daily").getJSONArray("sunrise").getString(0).takeLast(5),
+                    sunset = json.getJSONObject("daily").getJSONArray("sunset").getString(0).takeLast(5)
+                ) }
+            }
+            SunProgressWidget().updateAll(context)
+            SunlightSyncRouter.publish(context, state, StateSource.MOBILE)
         }
     }
 }

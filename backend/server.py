@@ -67,16 +67,55 @@ def validate_state(value: object) -> dict:
         "sunrise": sunrise,
         "sunset": sunset,
         "updatedAt": integer("updatedAt"),
+        "sunlightAt": integer("sunlightAt") if "sunlightAt" in value else integer("updatedAt"),
+        "luxAt": integer("luxAt") if "luxAt" in value else integer("updatedAt"),
+        "weatherAt": integer("weatherAt") if "weatherAt" in value else integer("updatedAt"),
+        "settingsAt": integer("settingsAt") if "settingsAt" in value else integer("updatedAt"),
     }
 
 
-def merge_state(existing: dict | None, incoming: dict) -> dict:
-    """Keep the state with the later client timestamp; a tie accepts the latest PUT."""
+def merge_state(existing: dict | None, incoming: dict, source: str = "CLOUD") -> dict:
+    """Merge light, weather and settings independently; sunlight never regresses within a day."""
     incoming = validate_state(incoming)
     if existing is None:
         return incoming
     existing = validate_state(existing)
-    return incoming if incoming["updatedAt"] >= existing["updatedAt"] else existing
+    if source not in {"WATCH", "MOBILE", "CLOUD"}:
+        source = "CLOUD"
+    same_day = incoming["day"] == existing["day"]
+    incoming_newer_day = incoming["day"] > existing["day"]
+    chosen_day = incoming["day"] if incoming_newer_day else existing["day"]
+    # Preserve older payload fields when they are not authoritative for the incoming source.
+    result = dict(existing)
+    result["day"] = chosen_day
+    if same_day:
+        result["sunlightSeconds"] = max(existing["sunlightSeconds"], incoming["sunlightSeconds"])
+        if source == "WATCH" and incoming["luxAt"] >= existing["luxAt"]:
+            result["latestLux"] = incoming["latestLux"]
+            result["luxAt"] = incoming["luxAt"]
+        elif source == "CLOUD" and incoming["luxAt"] > existing["luxAt"]:
+            result["latestLux"] = incoming["latestLux"]
+            result["luxAt"] = incoming["luxAt"]
+        if source in {"MOBILE", "CLOUD"} and incoming["weatherAt"] >= existing["weatherAt"]:
+            for key in ("uvi", "sunrise", "sunset"):
+                result[key] = incoming[key]
+            result["weatherAt"] = incoming["weatherAt"]
+    elif incoming_newer_day:
+        result["sunlightSeconds"] = incoming["sunlightSeconds"]
+        if source == "WATCH":
+            result["latestLux"] = incoming["latestLux"]
+            result["luxAt"] = incoming["luxAt"]
+        if source in {"MOBILE", "CLOUD"}:
+            for key in ("uvi", "sunrise", "sunset"):
+                result[key] = incoming[key]
+            result["weatherAt"] = incoming["weatherAt"]
+    if incoming["settingsAt"] > existing["settingsAt"]:
+        result["goalMinutes"] = incoming["goalMinutes"]
+        result["thresholdLux"] = incoming["thresholdLux"]
+        result["settingsAt"] = incoming["settingsAt"]
+    result["sunlightAt"] = max(existing["sunlightAt"], incoming["sunlightAt"])
+    result["updatedAt"] = max(existing["updatedAt"], incoming["updatedAt"])
+    return result
 
 
 def create_server(token: str, db_path: str, host: str = "127.0.0.1", port: int = 8080):
@@ -153,7 +192,9 @@ def create_server(token: str, db_path: str, host: str = "127.0.0.1", port: int =
                     self._reply(413, {"error": "invalid_body_size"})
                     return
                 raw = self.rfile.read(length)
-                incoming = validate_state(json.loads(raw.decode("utf-8")))
+                payload = json.loads(raw.decode("utf-8"))
+                source = payload.get("source", "CLOUD") if isinstance(payload, dict) else "CLOUD"
+                incoming = validate_state(payload)
             except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
                 self._reply(400, {"error": "invalid_state", "message": str(exc)[:160]})
                 return
@@ -161,7 +202,7 @@ def create_server(token: str, db_path: str, host: str = "127.0.0.1", port: int =
                 conn.execute("BEGIN IMMEDIATE")
                 row = conn.execute("SELECT payload FROM sunlight_state WHERE tenant=?", (tenant,)).fetchone()
                 existing = json.loads(row[0]) if row else None
-                merged = merge_state(existing, incoming)
+                merged = merge_state(existing, incoming, source)
                 payload = json.dumps(merged, separators=(",", ":"), allow_nan=False)
                 conn.execute("INSERT INTO sunlight_state(tenant,updated_at,payload) VALUES(?,?,?) ON CONFLICT(tenant) DO UPDATE SET updated_at=excluded.updated_at,payload=excluded.payload",
                              (tenant, merged["updatedAt"], payload))

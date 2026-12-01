@@ -10,16 +10,16 @@ Android Studio 多模块工程：`:wear`（手表）、`:mobile`（手机）、`
 
 - 手表通过 `Sensor.TYPE_LIGHT` 取短时样本，并在有离腕传感器时结合离腕状态；WorkManager 约每 15 分钟采样，单次取样后注销监听。
 - 今日计时按 lux 阈值累计；默认阈值 1,800 lx、目标 30 分钟。手表有本地进度页、目标/阈值调整和晚间提醒。
-- Wear OS Tile 显示本地缓存的进度、目标和最近 lux；Short Text / Ranged Value 表盘复杂功能显示今日进度。
+- Wear OS Tile 以分离的背景弧与进度弧显示本地进度、目标和最近 lux；Short Text / Ranged Value 表盘复杂功能显示今日进度，并在状态更新后请求刷新。
 - 手机端提供 7/30 天趋势、阈值/目标设置、Glance 桌面小组件、基于粗略定位的 Open-Meteo UVI/日出日落查询。
-- 配对且 Google Play 服务可用时使用 Wearable Data Layer（DataClient + MessageClient），本地状态先保存，可离线继续记录并在可用时传输。
+- 配对且 Google Play 服务可用时，状态通过 Wearable Data Layer 的 DataClient 单路传输（底层传输由系统选择，可能使用蓝牙）；本地状态先保存，可离线继续记录。MessageClient 不再重复发送相同状态。
 - Wear 主屏采用 Wear Compose Material 3 与 ScalingLazyColumn：首屏仅显示居中进度环、分钟和 Lux，设置可向下滚动查看；背景为纯黑。Tile 黑底垂直居中，含环形进度与简明数据。
-- 手机端显示本机上次成功云同步时间，并提供“立即同步”；仅在 PUT/GET 成功后更新其时间。趋势用选中态 7/30 天筛选芯片，日期横轴即使数据全为零仍显示。
+- 手机端显示上次成功云中继时间；“立即同步”使用可用的 Wear Data Layer，失败后在云配置可用时回退 HTTPS 中继。云同步使用 PUT 返回的合并状态，不再额外 GET。趋势用选中态 7/30 天筛选芯片，日期横轴即使数据全为零仍显示。
 - `CloudSyncClient` 是可选 HTTPS 中继客户端；只在 Data Layer 不可用且配置了云端地址时尝试。它不包含/假装已有服务器、账号或密钥。
 
 ## 可选无 GMS 云中继
 
-仓库现含独立、可自托管的 `backend/` 服务（不属于 Android Gradle 模块）。它用 Python 3.10+ 标准库、SQLite 和一个 bearer token 实现 `PUT`/`GET /v1/sunlight/state`，协议字段与 `CloudSyncClient` 一致。这是单用户/单实例服务：部署实例只有一个配置 token 和一个状态空间，多个设备使用同一 token 即共享该状态；需要不同用户隔离时应分别部署服务和数据库。服务会按 `updatedAt` 保留较新状态，旧写入不会回退数据；未知状态返回 404（客户端正常流程先 PUT 再 GET）。服务不提供账号注册、token 下发或公网上的 TLS。
+仓库现含独立、可自托管的 `backend/` 服务（不属于 Android Gradle 模块）。它用 Python 3.10+ 标准库、SQLite 和一个 bearer token 实现 `PUT`/`GET /v1/sunlight/state`，协议字段与 `CloudSyncClient` 一致。这是单用户/单实例服务：部署实例只有一个配置 token 和一个状态空间，多个设备使用同一 token 即共享该状态；需要不同用户隔离时应分别部署服务和数据库。服务按日照、光照、天气和设置各自的时间戳合并状态；同一天的日照秒数只增不减，旧写入不会回退数据。PUT 会返回合并后的完整状态；服务不提供账号注册、token 下发或公网上的 TLS。
 
 ### 本地运行与部署
 
@@ -32,14 +32,14 @@ python3 server.py
 
 默认只监听 `127.0.0.1:8080`，可用 HTTP 客户端在本机做 API 冒烟测试；Android 客户端明确拒绝 HTTP，因此本地直连不能验证 app 同步。生产部署需在受控主机运行服务，并由 Caddy、nginx 等反向代理提供受 Android 默认信任的有效 HTTPS 证书，再把公网 HTTPS 地址转发到本地端口。不要把服务直接暴露为明文 HTTP，也不要将 token 放进 URL、日志、Git 或截图；备份并限制 SQLite 文件访问。服务器支持环境变量 `SUNLIGHT_HOST`、`SUNLIGHT_PORT`、`SUNLIGHT_DB_PATH` 和必需的 `SUNLIGHT_BEARER_TOKEN`。token 至少 32 个字符，建议使用上面的随机生成命令。测试运行：`python3 -m unittest -v test_server.py`。
 
-部署后，在手机和手表各自的 App 页面底部“无 GMS 云同步”区域输入同一 HTTPS 根地址和 Bearer token（根地址不要附加 `/v1/sunlight/state`），分别点击保存；两端配置必须分别完成，应用不假设手机存储可被手表读取，也不会通过 Data Layer 传送 token。输入的 token 在每台设备上由各自 Android Keystore 生成的 AES-GCM 密钥加密，存于该应用私有 SharedPreferences；界面以密码样式显示，保存后清空输入框。服务根地址必须是有效 HTTPS URL，token 至少 32 字符且不能含空白。点击“测试/同步”（手表显示“同步”）会执行现有 PUT 后 GET；界面只报告请求成功或失败，不代表两台实机之间已验证。
+部署后，在手机和手表各自的 App 页面底部“无 GMS 云同步”区域输入同一 HTTPS 根地址和 Bearer token（根地址不要附加 `/v1/sunlight/state`），分别点击保存；两端配置必须分别完成，应用不假设手机存储可被手表读取，也不会通过 Data Layer 传送 token。输入的 token 在每台设备上由各自 Android Keystore 生成的 AES-GCM 密钥加密，存于该应用私有 SharedPreferences；界面以密码样式显示，保存后清空输入框。服务根地址必须是有效 HTTPS URL，token 至少 32 字符且不能含空白。点击“立即同步”会向服务执行 PUT，读取其中直接返回的合并状态；界面只报告请求完成，不代表两台实机之间已验证。
 
-该配置入口不部署服务、不生成 token，也不创建云账号。启用前仍需用户/集成方自行部署上面的后端与 HTTPS 代理，并安全取得服务器 token，再在手机和手表上分别配置同一组值。无 GMS 时，两个安装实例通过相同的云端状态空间交换状态；如果两端无法联网则本地记录保留，稍后手动同步或下次数据更新时重试。
+该配置入口不部署服务、不生成 token，也不创建云账号。启用前仍需用户/集成方自行部署上面的后端与 HTTPS 代理，并安全取得服务器 token，再在手机和手表上分别配置同一组值。无 GMS 时，两个安装实例通过相同的云端状态空间交换状态；如果两端无法联网则本地记录保留，下次状态变化或手动同步时重试。
 
 ## 权限、隐私与限制
 
-- 手机只请求粗略定位；点击“更新天气”或周期刷新天气时，坐标会发给 Open-Meteo。位置未取得时不会编造坐标。天气调用需网络；无 GMS 时天气定位使用系统可用的最近缓存位置，若系统没有缓存位置则跳过更新。
+- 手机只请求粗略定位；手动更新或每 6 小时的天气后台任务会把坐标发给 Open-Meteo。先用系统缓存位置；没有缓存时尝试一次低功耗 Fused Location 定位，手动刷新会显示失败/成功状态。无法获取位置时不会编造坐标。
 - 日照分钟是稀疏腕部 lux 读数的区间估算，不是紫外线剂量、皮肤暴露测量或医学建议；衣袖、遮挡、佩戴方向和系统延迟都会影响估算。默认一份样本最多代表 15 分钟。
-- WorkManager 周期任务并不准点，可能因省电策略延迟；无离腕传感器时原型按“佩戴中”处理。请在目标设备验证。
+- WorkManager 周期任务并不准点，可能因省电策略延迟；无离腕传感器时原型按“佩戴中”处理。若一次唤醒没有收到有效光照回调，不记样本也不推进采样时间。请在目标设备验证。
 - Tile 与表盘复杂功能代码已加入；debug APK 已在本构建环境生成并通过编译，但不能证明其在 Galaxy Watch 7 上安装、渲染或自动刷新正常。
-- 云端服务源码已包含基本 bearer token 认证、单 token 实例隔离、SQLite 持久化及时间戳防回退；后端未部署，没有外部 HTTPS 域名或托管账号。手机与手表端现各有配置入口，但仍需分别录入用户自行部署所得的同一 HTTPS 根地址和 token。Android 单元测试覆盖日照估算累计边界；后端测试覆盖客户端协议往返、认证及拒绝其他 token、时间戳合并和输入校验。
+- 云端服务源码已包含基本 bearer token 认证、单 token 实例隔离、SQLite 持久化及字段级合并；后端未部署，没有外部 HTTPS 域名或托管账号。手机与手表端各有配置入口，但仍需分别录入用户自行部署所得的同一 HTTPS 根地址和 token。Wear Compose 当前仍使用 alpha 依赖，本轮未升级：需在单独验证 UI/API 兼容后再切换稳定版。Android 单元测试覆盖日照估算与字段合并；后端测试覆盖客户端协议往返、认证、并发字段合并、跨日行为和输入校验。

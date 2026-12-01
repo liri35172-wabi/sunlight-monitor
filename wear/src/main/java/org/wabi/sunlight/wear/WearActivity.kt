@@ -1,6 +1,10 @@
 package org.wabi.sunlight.wear
 
 import android.os.Bundle
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -38,10 +42,15 @@ private val WatchBlack = Color(0xFF000000)
 private val WatchWhite = Color(0xFFFFFFFF)
 
 class WearActivity : ComponentActivity() {
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = android.graphics.Color.BLACK
         window.navigationBarColor = android.graphics.Color.BLACK
+        if (android.os.Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
         WorkManager.getInstance(this).enqueueUniquePeriodicWork(
             "sunlight_samples", ExistingPeriodicWorkPolicy.KEEP,
             PeriodicWorkRequestBuilder<LightSampleWorker>(15, TimeUnit.MINUTES).build()
@@ -53,6 +62,19 @@ class WearActivity : ComponentActivity() {
             var cloudToken by remember { mutableStateOf("") }
             var cloudMessage by remember { mutableStateOf(if (CloudSyncClient.isConfigured(this)) "云配置已保存在手表" else "未配置云同步") }
             var syncMessage by remember { mutableStateOf("") }
+            DisposableEffect(Unit) {
+                val prefs = getSharedPreferences("sunlight_state", MODE_PRIVATE)
+                val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+                    state = SunlightStore.read(this@WearActivity)
+                    androidx.wear.tiles.TileService.getUpdater(applicationContext).requestUpdate(SunlightTileService::class.java)
+                    androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester.create(
+                        applicationContext, android.content.ComponentName(applicationContext, SunlightComplicationService::class.java)
+                    ).requestUpdateAll()
+                    GoalReminderWorker.scheduleNext(applicationContext)
+                }
+                prefs.registerOnSharedPreferenceChangeListener(listener)
+                onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+            }
 
             MaterialTheme {
                 Box(Modifier.fillMaxSize().background(WatchBlack)) {
@@ -94,15 +116,15 @@ class WearActivity : ComponentActivity() {
                         item { Text("每日目标：${state.goalMinutes} 分钟", color = WatchWhite, textAlign = TextAlign.Center) }
                         item {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(goalMinutes = (it.goalMinutes - 5).coerceAtLeast(5)) }.also { SunlightSyncRouter.publish(this@WearActivity, it) } }) { Text("目标 −") }
-                                OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(goalMinutes = it.goalMinutes + 5) }.also { SunlightSyncRouter.publish(this@WearActivity, it) } }) { Text("目标 +") }
+                                OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(goalMinutes = (it.goalMinutes - 5).coerceAtLeast(5)) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } }) { Text("目标 −") }
+                                OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(goalMinutes = it.goalMinutes + 5) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } }) { Text("目标 +") }
                             }
                         }
                         item { Text("光照阈值：${state.thresholdLux} lx", color = WatchWhite, textAlign = TextAlign.Center) }
                         item {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(thresholdLux = (it.thresholdLux - 100).coerceAtLeast(300)) }.also { SunlightSyncRouter.publish(this@WearActivity, it) } }) { Text("阈值 −") }
-                                OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(thresholdLux = (it.thresholdLux + 100).coerceAtMost(20000)) }.also { SunlightSyncRouter.publish(this@WearActivity, it) } }) { Text("阈值 +") }
+                                OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(thresholdLux = (it.thresholdLux - 100).coerceAtLeast(300)) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } }) { Text("阈值 −") }
+                                OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(thresholdLux = (it.thresholdLux + 100).coerceAtMost(20000)) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } }) { Text("阈值 +") }
                             }
                         }
                         item { Text("无 GMS 云同步", color = WatchWhite, style = MaterialTheme.typography.titleMedium) }
@@ -122,11 +144,11 @@ class WearActivity : ComponentActivity() {
                                         cloudMessage = "已加密保存在手表；尚未测试连接。"
                                     } catch (e: Exception) { cloudMessage = e.message ?: "配置无效" }
                                 }) { Text("保存") }
-                                OutlinedButton(enabled = CloudSyncClient.isConfigured(this@WearActivity), onClick = {
+                                OutlinedButton(onClick = {
                                     syncMessage = "正在同步…"
-                                    CloudSyncClient.sync(this@WearActivity, state) { ok ->
+                                    SunlightSyncRouter.syncNow(this@WearActivity, SunlightStore.read(this@WearActivity), StateSource.WATCH) { _, message ->
                                         state = SunlightStore.read(this@WearActivity)
-                                        syncMessage = if (ok) "云同步成功" else "同步失败，请检查服务与网络"
+                                        syncMessage = message
                                     }
                                 }) { Text("立即同步") }
                             }

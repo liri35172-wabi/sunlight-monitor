@@ -13,6 +13,7 @@ STATE = {
     "day": "2026-12-01", "sunlightSeconds": 720, "goalMinutes": 30,
     "thresholdLux": 1800, "latestLux": 2050.5, "uvi": 3.2,
     "sunrise": "06:20", "sunset": "17:10", "updatedAt": 100,
+    "sunlightAt": 80, "luxAt": 90, "weatherAt": 95, "settingsAt": 70,
 }
 
 
@@ -81,6 +82,40 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(merge_state(dict(STATE, updatedAt=101), STATE)["updatedAt"], 101)
         with self.assertRaises(ValueError):
             create_server("short", str(Path(self.tmp.name) / "bad.sqlite3"))
+
+    def test_watch_put_preserves_existing_weather_settings_and_monotonic_sunlight(self):
+        first = dict(STATE, sunlightSeconds=900, latestLux=2200.0, updatedAt=200,
+                     sunlightAt=200, luxAt=200, weatherAt=95, settingsAt=180)
+        self.request("PUT", payload=first)
+        watch = dict(STATE, sunlightSeconds=0, latestLux=100.0, uvi=None, sunrise=None, sunset=None,
+                     updatedAt=300, sunlightAt=250, luxAt=250, weatherAt=300, settingsAt=100, source="WATCH")
+        status, merged = self.request("PUT", payload=watch)
+        self.assertEqual(status, 200)
+        self.assertEqual(merged["sunlightSeconds"], 900)
+        self.assertEqual(merged["latestLux"], 100.0)
+        self.assertEqual((merged["uvi"], merged["sunrise"], merged["sunset"]), (3.2, "06:20", "17:10"))
+        self.assertEqual((merged["goalMinutes"], merged["thresholdLux"]), (30, 1800))
+
+    def test_mobile_put_updates_weather_without_erasing_watch_light(self):
+        first = dict(STATE, sunlightSeconds=1200, latestLux=2400.0, updatedAt=200,
+                     sunlightAt=190, luxAt=200, weatherAt=95, settingsAt=70)
+        self.request("PUT", payload=first)
+        mobile = dict(STATE, sunlightSeconds=0, latestLux=0.0, uvi=6.1, sunrise="06:30", sunset="17:20",
+                     updatedAt=300, sunlightAt=100, luxAt=100, weatherAt=300, settingsAt=250,
+                     goalMinutes=45, thresholdLux=2000, source="MOBILE")
+        merged = self.request("PUT", payload=mobile)[1]
+        self.assertEqual(merged["sunlightSeconds"], 1200)
+        self.assertEqual(merged["latestLux"], 2400.0)
+        self.assertEqual((merged["uvi"], merged["sunrise"], merged["sunset"]), (6.1, "06:30", "17:20"))
+        self.assertEqual((merged["goalMinutes"], merged["thresholdLux"]), (45, 2000))
+
+    def test_day_rollover_replaces_daily_sunlight_without_duplicate_day_keys(self):
+        tomorrow = dict(STATE, day="2026-12-02", sunlightSeconds=60, updatedAt=200,
+                        sunlightAt=200, luxAt=200, weatherAt=200, settingsAt=100, source="WATCH")
+        old = dict(STATE, sunlightSeconds=800, updatedAt=100)
+        merged = merge_state(old, tomorrow, "WATCH")
+        self.assertEqual(merged["day"], "2026-12-02")
+        self.assertEqual(merged["sunlightSeconds"], 60)
 
 
 if __name__ == "__main__":

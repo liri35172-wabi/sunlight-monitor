@@ -3,4 +3,5 @@
 <activity android:name=".MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
 <service android:name=".SunlightListener" android:exported="true"><intent-filter><action android:name="com.google.android.gms.wearable.DATA_CHANGED"/><action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED"/><data android:scheme="wear" android:host="*" android:pathPrefix="/sunlight"/></intent-filter></service>
 <receiver android:name=".SunWidgetReceiver" android:exported="true"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/sun_widget_info"/></receiver>
+<receiver android:name=".SunlightViewRefreshReceiver" android:exported="false"><intent-filter><action android:name="org.wabi.sunlight.ACTION_STATE_UPDATED"/></intent-filter></receiver>
 </application></manifest>

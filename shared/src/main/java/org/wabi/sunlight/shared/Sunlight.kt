@@ -1,6 +1,8 @@
 package org.wabi.sunlight.shared
 
 import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
 import com.google.android.gms.wearable.DataClient
 import com.google.android.gms.wearable.DataMap
 import com.google.android.gms.wearable.PutDataMapRequest
@@ -9,16 +11,24 @@ import java.time.LocalDate
 import org.json.JSONArray
 import org.json.JSONObject
 
-
 object SunlightMath {
-    /** Adds at most one sampling interval; this remains an estimate, not measured UV exposure. */
+    /** Adds at most one sampling interval; an estimate, not measured UV exposure. */
     fun accumulate(currentSeconds: Long, lux: Float, thresholdLux: Int, intervalSeconds: Long, eligible: Boolean): Long {
         val credited = if (eligible && lux >= thresholdLux) intervalSeconds.coerceIn(0, 900) else 0L
         return currentSeconds.coerceAtLeast(0) + credited
     }
 }
 
-/** Shared persisted state. Duration is an estimate from sparse wrist-light samples, not a UV dose. */
+enum class StateSource { WATCH, MOBILE, CLOUD }
+
+/** Collapses legacy duplicate days, keeping the highest recorded total and latest 30 dates. */
+fun deduplicateHistory(entries: List<Pair<String, Long>>): List<Pair<String, Long>> = entries
+    .filter { it.first.isNotBlank() }
+    .groupBy { it.first }
+    .map { (day, rows) -> day to rows.maxOf { it.second.coerceAtLeast(0L) } }
+    .sortedBy { it.first }
+    .takeLast(30)
+
 data class SunState(
     val day: String = LocalDate.now().toString(),
     val sunlightSeconds: Long = 0,
@@ -28,86 +38,216 @@ data class SunState(
     val uvi: Double? = null,
     val sunrise: String? = null,
     val sunset: String? = null,
-    val updatedAt: Long = 0L
+    val updatedAt: Long = 0L,
+    val sunlightAt: Long = 0L,
+    val luxAt: Long = 0L,
+    val weatherAt: Long = 0L,
+    val settingsAt: Long = 0L
 )
+
+/**
+ * Conflict policy: same-day accumulated sunlight is monotonic (max); settings/weather/light
+ * each carry their own freshness timestamp so updates to one domain cannot erase another.
+ * Wear is authoritative for sampled light and accumulated sunlight; mobile is authoritative
+ * for weather. Settings use the latest settingsAt timestamp, with updatedAt as legacy fallback.
+ */
+fun mergeSunStates(local: SunState, incoming: SunState, source: StateSource): SunState {
+    val lSunAt = local.sunlightAt.takeIf { it > 0 } ?: local.updatedAt
+    val rSunAt = incoming.sunlightAt.takeIf { it > 0 } ?: incoming.updatedAt
+    val lLuxAt = local.luxAt.takeIf { it > 0 } ?: local.updatedAt
+    val rLuxAt = incoming.luxAt.takeIf { it > 0 } ?: incoming.updatedAt
+    val lWeatherAt = local.weatherAt.takeIf { it > 0 } ?: local.updatedAt
+    val rWeatherAt = incoming.weatherAt.takeIf { it > 0 } ?: incoming.updatedAt
+    val lSettingsAt = local.settingsAt.takeIf { it > 0 } ?: local.updatedAt
+    val rSettingsAt = incoming.settingsAt.takeIf { it > 0 } ?: incoming.updatedAt
+
+    if (incoming.day != local.day) {
+        // Do not let delayed packets roll a device back to a previous date.
+        val incomingIsNewerDay = incoming.day > local.day
+        val chosenDayState = if (incomingIsNewerDay) incoming else local
+        val acceptIncomingWeather = incomingIsNewerDay && source in setOf(StateSource.MOBILE, StateSource.CLOUD) && rWeatherAt >= lWeatherAt
+        val acceptIncomingLight = incomingIsNewerDay && source == StateSource.WATCH && rLuxAt >= lLuxAt
+        val chooseSettings = rSettingsAt > lSettingsAt
+        return chosenDayState.copy(
+            latestLux = if (acceptIncomingLight) incoming.latestLux else local.latestLux,
+            luxAt = if (acceptIncomingLight) rLuxAt else lLuxAt,
+            uvi = if (acceptIncomingWeather) incoming.uvi else local.uvi,
+            sunrise = if (acceptIncomingWeather) incoming.sunrise else local.sunrise,
+            sunset = if (acceptIncomingWeather) incoming.sunset else local.sunset,
+            weatherAt = if (acceptIncomingWeather) rWeatherAt else lWeatherAt,
+            sunlightSeconds = if (incomingIsNewerDay) incoming.sunlightSeconds else local.sunlightSeconds,
+            sunlightAt = if (incomingIsNewerDay) rSunAt else lSunAt,
+            goalMinutes = if (chooseSettings) incoming.goalMinutes else local.goalMinutes,
+            thresholdLux = if (chooseSettings) incoming.thresholdLux else local.thresholdLux,
+            settingsAt = maxOf(lSettingsAt, rSettingsAt),
+            updatedAt = maxOf(local.updatedAt, incoming.updatedAt)
+        )
+    }
+
+    val watchMaySupplyLight = source == StateSource.WATCH || (source == StateSource.CLOUD && rLuxAt >= lLuxAt)
+    val mobileMaySupplyWeather = source == StateSource.MOBILE || source == StateSource.CLOUD
+    val chooseWeather = mobileMaySupplyWeather && rWeatherAt >= lWeatherAt
+    val chooseLux = watchMaySupplyLight && rLuxAt >= lLuxAt
+    val chooseSettings = rSettingsAt > lSettingsAt
+    val chosenSeconds = maxOf(local.sunlightSeconds, incoming.sunlightSeconds)
+    return local.copy(
+        sunlightSeconds = chosenSeconds,
+        sunlightAt = if (incoming.sunlightSeconds > local.sunlightSeconds) rSunAt else maxOf(lSunAt, rSunAt),
+        latestLux = if (chooseLux) incoming.latestLux else local.latestLux,
+        luxAt = if (chooseLux) maxOf(lLuxAt, rLuxAt) else lLuxAt,
+        uvi = if (chooseWeather) incoming.uvi else local.uvi,
+        sunrise = if (chooseWeather) incoming.sunrise else local.sunrise,
+        sunset = if (chooseWeather) incoming.sunset else local.sunset,
+        weatherAt = if (chooseWeather) maxOf(lWeatherAt, rWeatherAt) else lWeatherAt,
+        goalMinutes = if (chooseSettings) incoming.goalMinutes else local.goalMinutes,
+        thresholdLux = if (chooseSettings) incoming.thresholdLux else local.thresholdLux,
+        settingsAt = maxOf(lSettingsAt, rSettingsAt),
+        updatedAt = maxOf(local.updatedAt, incoming.updatedAt)
+    )
+}
 
 object SunlightStore {
     private const val PREFS = "sunlight_state"
-    fun read(context: Context): SunState {
+    const val ACTION_STATE_UPDATED = "org.wabi.sunlight.ACTION_STATE_UPDATED"
+
+    private fun notifyViews(context: Context) {
+        context.applicationContext.sendBroadcast(Intent(ACTION_STATE_UPDATED).setPackage(context.packageName))
+    }
+    private val lock = Any()
+
+    fun read(context: Context): SunState = synchronized(lock) {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val today = LocalDate.now().toString()
         val previousDay = p.getString("day", today) ?: today
         if (previousDay != today) {
-            val history = try { JSONArray(p.getString("history", "[]")) } catch (_: Exception) { JSONArray() }
-            if (previousDay.isNotBlank()) history.put(JSONObject().put("day", previousDay).put("seconds", p.getLong("seconds", 0)))
-            val trimmed = JSONArray()
-            for (i in (history.length() - 30).coerceAtLeast(0) until history.length()) trimmed.put(history.getJSONObject(i))
-            p.edit().putString("history", trimmed.toString()).putString("day", today).putLong("seconds", 0).apply()
+            val history = readHistory(p)
+            if (previousDay.isNotBlank()) history[previousDay] = maxOf(history[previousDay] ?: 0L, p.getLong("seconds", 0))
+            val next = readRaw(p, today).copy(
+                day = today, sunlightSeconds = 0, sunlightAt = 0, latestLux = 0f, luxAt = 0,
+                uvi = null, sunrise = null, sunset = null, weatherAt = 0, updatedAt = System.currentTimeMillis()
+            )
+            writeHistory(p, history)
+            persist(p, next)
+            notifyViews(context)
         }
-        return SunState(day = p.getString("day", today) ?: today,
+        readRaw(p, today)
+    }
+
+    fun update(context: Context, transform: (SunState) -> SunState): SunState = synchronized(lock) {
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val old = read(context)
+        val transformed = transform(old)
+        val now = System.currentTimeMillis()
+        val next = transformed.copy(
+            updatedAt = now,
+            sunlightAt = if (transformed.sunlightSeconds != old.sunlightSeconds) now else old.sunlightAt.takeIf { it > 0 } ?: old.updatedAt,
+            luxAt = if (transformed.latestLux != old.latestLux) now else old.luxAt.takeIf { it > 0 } ?: old.updatedAt,
+            weatherAt = if (transformed.uvi != old.uvi || transformed.sunrise != old.sunrise || transformed.sunset != old.sunset) now else old.weatherAt.takeIf { it > 0 } ?: old.updatedAt,
+            settingsAt = if (transformed.goalMinutes != old.goalMinutes || transformed.thresholdLux != old.thresholdLux) now else old.settingsAt.takeIf { it > 0 } ?: old.updatedAt
+        )
+        persist(p, next)
+        saveTodayHistory(p, next)
+        notifyViews(context)
+        next
+    }
+
+    /** Merge a remote/device packet without restamping its source timestamps as a local edit. */
+    fun mergeIncoming(context: Context, incoming: SunState, source: StateSource): SunState = synchronized(lock) {
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val local = read(context)
+        val merged = mergeSunStates(local, incoming, source)
+        if (merged != local) {
+            persist(p, merged)
+            saveTodayHistory(p, merged)
+            notifyViews(context)
+        }
+        merged
+    }
+
+    private fun readRaw(p: SharedPreferences, today: String): SunState {
+        val updated = p.getLong("updated", 0)
+        return SunState(
+            day = p.getString("day", today) ?: today,
             sunlightSeconds = p.getLong("seconds", 0), goalMinutes = p.getInt("goal", 30),
             thresholdLux = p.getInt("threshold", 1800), latestLux = p.getFloat("lux", 0f),
             uvi = if (p.contains("uvi")) p.getFloat("uvi", 0f).toDouble() else null,
-            sunrise = p.getString("sunrise", null), sunset = p.getString("sunset", null),
-            updatedAt = p.getLong("updated", 0))
+            sunrise = p.getString("sunrise", null), sunset = p.getString("sunset", null), updatedAt = updated,
+            sunlightAt = p.getLong("sunlight_at", updated), luxAt = p.getLong("lux_at", updated),
+            weatherAt = p.getLong("weather_at", updated), settingsAt = p.getLong("settings_at", updated)
+        )
     }
-    fun update(context: Context, transform: (SunState) -> SunState): SunState {
-        val next = transform(read(context))
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString("day", next.day).putLong("seconds", next.sunlightSeconds)
-            .putInt("goal", next.goalMinutes).putInt("threshold", next.thresholdLux)
-            .putFloat("lux", next.latestLux).apply {
-                next.uvi?.let { putFloat("uvi", it.toFloat()) } ?: remove("uvi")
-                putString("sunrise", next.sunrise).putString("sunset", next.sunset)
-                putLong("updated", next.updatedAt)
+
+    private fun persist(p: SharedPreferences, state: SunState) {
+        p.edit().putString("day", state.day).putLong("seconds", state.sunlightSeconds)
+            .putInt("goal", state.goalMinutes).putInt("threshold", state.thresholdLux)
+            .putFloat("lux", state.latestLux).putLong("updated", state.updatedAt)
+            .putLong("sunlight_at", state.sunlightAt).putLong("lux_at", state.luxAt)
+            .putLong("weather_at", state.weatherAt).putLong("settings_at", state.settingsAt).apply {
+                state.uvi?.let { putFloat("uvi", it.toFloat()) } ?: remove("uvi")
+                putString("sunrise", state.sunrise).putString("sunset", state.sunset)
             }.apply()
-        saveTodayHistory(context, next)
-        return next
     }
-    private fun saveTodayHistory(context: Context, state: SunState) {
-        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val history = try { JSONArray(p.getString("history", "[]")) } catch (_: Exception) { JSONArray() }
-        val cleaned = JSONArray()
-        for (i in 0 until history.length()) { val item = history.getJSONObject(i); if (item.optString("day") != state.day) cleaned.put(item) }
-        cleaned.put(JSONObject().put("day", state.day).put("seconds", state.sunlightSeconds))
-        val trimmed = JSONArray()
-        for (i in (cleaned.length() - 30).coerceAtLeast(0) until cleaned.length()) trimmed.put(cleaned.getJSONObject(i))
-        p.edit().putString("history", trimmed.toString()).apply()
+
+    private fun readHistory(p: SharedPreferences): LinkedHashMap<String, Long> {
+        val rows = try { JSONArray(p.getString("history", "[]")) } catch (_: Exception) { JSONArray() }
+        val entries = (0 until rows.length()).mapNotNull { i ->
+            val item = rows.optJSONObject(i) ?: return@mapNotNull null
+            val day = item.optString("day")
+            if (day.isBlank()) null else day to item.optLong("seconds", 0L)
+        }
+        return LinkedHashMap(deduplicateHistory(entries).associate { it.first to it.second })
     }
+
+    private fun writeHistory(p: SharedPreferences, rows: LinkedHashMap<String, Long>) {
+        val json = JSONArray()
+        rows.entries.sortedBy { it.key }.takeLast(30).forEach { json.put(JSONObject().put("day", it.key).put("seconds", it.value)) }
+        p.edit().putString("history", json.toString()).apply()
+    }
+
+    private fun saveTodayHistory(p: SharedPreferences, state: SunState) {
+        val history = readHistory(p)
+        history[state.day] = maxOf(history[state.day] ?: 0L, state.sunlightSeconds)
+        writeHistory(p, history)
+    }
+
     fun history(context: Context, days: Int): List<Pair<String, Long>> {
         read(context)
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val rows = try { JSONArray(p.getString("history", "[]")) } catch (_: Exception) { JSONArray() }
-        val values = mutableMapOf<String, Long>()
-        for (i in 0 until rows.length()) { val item = rows.getJSONObject(i); values[item.optString("day")] = item.optLong("seconds") }
+        val values = readHistory(p)
         val today = LocalDate.now()
-        return (days - 1 downTo 0).map { offset -> val date = today.minusDays(offset.toLong()).toString(); date to (values[date] ?: 0L) }
+        return (days - 1 downTo 0).map { offset ->
+            val date = today.minusDays(offset.toLong()).toString()
+            date to (values[date] ?: 0L)
+        }
     }
+
     fun addSample(context: Context, lux: Float, seconds: Long, eligible: Boolean): SunState =
         update(context) { old -> old.copy(latestLux = lux,
-            sunlightSeconds = old.sunlightSeconds + if (eligible && lux >= old.thresholdLux) seconds.coerceIn(0, 900) else 0,
-            updatedAt = System.currentTimeMillis()) }
+            sunlightSeconds = old.sunlightSeconds + if (eligible && lux >= old.thresholdLux) seconds.coerceIn(0, 900) else 0) }
 
     fun toMap(s: SunState) = DataMap().apply {
         putString("day", s.day); putLong("seconds", s.sunlightSeconds); putInt("goal", s.goalMinutes)
         putInt("threshold", s.thresholdLux); putFloat("lux", s.latestLux); putLong("updated", s.updatedAt)
+        putLong("sunlightAt", s.sunlightAt); putLong("luxAt", s.luxAt)
+        putLong("weatherAt", s.weatherAt); putLong("settingsAt", s.settingsAt)
         s.uvi?.let { putDouble("uvi", it) }; s.sunrise?.let { putString("sunrise", it) }; s.sunset?.let { putString("sunset", it) }
     }
-    fun fromMap(m: DataMap) = SunState(m.getString("day") ?: LocalDate.now().toString(), m.getLong("seconds"),
-        m.getInt("goal", 30), m.getInt("threshold", 1800), m.getFloat("lux"),
-        if (m.containsKey("uvi")) m.getDouble("uvi") else null, m.getString("sunrise"), m.getString("sunset"), m.getLong("updated"))
+
+    fun fromMap(m: DataMap) = SunState(
+        day = m.getString("day") ?: LocalDate.now().toString(), sunlightSeconds = m.getLong("seconds"),
+        goalMinutes = m.getInt("goal", 30), thresholdLux = m.getInt("threshold", 1800), latestLux = m.getFloat("lux"),
+        uvi = if (m.containsKey("uvi")) m.getDouble("uvi") else null, sunrise = m.getString("sunrise"), sunset = m.getString("sunset"),
+        updatedAt = m.getLong("updated"), sunlightAt = m.getLong("sunlightAt", m.getLong("updated")),
+        luxAt = m.getLong("luxAt", m.getLong("updated")), weatherAt = m.getLong("weatherAt", m.getLong("updated")),
+        settingsAt = m.getLong("settingsAt", m.getLong("updated"))
+    )
 }
 
 /** Data Layer works when both devices have Google Play services and are paired. */
 object SunlightSync {
     const val PATH = "/sunlight/state"
-    fun publish(context: Context, state: SunState) {
+    fun publish(context: Context, state: SunState): com.google.android.gms.tasks.Task<com.google.android.gms.wearable.DataItem> {
         val req = PutDataMapRequest.create(PATH).apply { dataMap.putAll(SunlightStore.toMap(state)) }.asPutDataRequest().setUrgent()
-        Wearable.getDataClient(context).putDataItem(req)
-        Wearable.getNodeClient(context).connectedNodes.addOnSuccessListener { nodes ->
-            val bytes = SunlightStore.toMap(state).toByteArray()
-            nodes.forEach { Wearable.getMessageClient(context).sendMessage(it.id, PATH, bytes) }
-        }
+        return Wearable.getDataClient(context).putDataItem(req)
     }
-    fun accept(context: Context, map: DataMap) { SunlightStore.update(context) { SunlightStore.fromMap(map) } }
 }
