@@ -78,7 +78,8 @@ data class SunState(
     val settingsAt: Long = 0L,
     /** 15=standard WorkManager, 5/3=experimental AlarmManager interval. */
     val samplingIntervalMinutes: Int = 15,
-    val screenOffWakeEnabled: Boolean = false
+    val screenOffWakeEnabled: Boolean = false,
+    val uvReminderEnabled: Boolean = true
 )
 
 /**
@@ -118,6 +119,7 @@ fun mergeSunStates(local: SunState, incoming: SunState, source: StateSource): Su
             settingsAt = maxOf(lSettingsAt, rSettingsAt),
             samplingIntervalMinutes = if (chooseSettings) incoming.samplingIntervalMinutes else local.samplingIntervalMinutes,
             screenOffWakeEnabled = if (chooseSettings) incoming.screenOffWakeEnabled else local.screenOffWakeEnabled,
+            uvReminderEnabled = if (chooseSettings) incoming.uvReminderEnabled else local.uvReminderEnabled,
             updatedAt = maxOf(local.updatedAt, incoming.updatedAt)
         )
     }
@@ -142,6 +144,7 @@ fun mergeSunStates(local: SunState, incoming: SunState, source: StateSource): Su
         settingsAt = maxOf(lSettingsAt, rSettingsAt),
         samplingIntervalMinutes = if (chooseSettings) incoming.samplingIntervalMinutes else local.samplingIntervalMinutes,
         screenOffWakeEnabled = if (chooseSettings) incoming.screenOffWakeEnabled else local.screenOffWakeEnabled,
+            uvReminderEnabled = if (chooseSettings) incoming.uvReminderEnabled else local.uvReminderEnabled,
         updatedAt = maxOf(local.updatedAt, incoming.updatedAt)
     )
 }
@@ -200,7 +203,7 @@ object SunlightStore {
             },
             settingsAt = when {
                 transformed.settingsAt != old.settingsAt -> transformed.settingsAt
-                transformed.goalMinutes != old.goalMinutes || transformed.thresholdLux != old.thresholdLux || transformed.samplingIntervalMinutes != old.samplingIntervalMinutes || transformed.screenOffWakeEnabled != old.screenOffWakeEnabled -> now
+                transformed.goalMinutes != old.goalMinutes || transformed.thresholdLux != old.thresholdLux || transformed.samplingIntervalMinutes != old.samplingIntervalMinutes || transformed.screenOffWakeEnabled != old.screenOffWakeEnabled || transformed.uvReminderEnabled != old.uvReminderEnabled -> now
                 else -> old.settingsAt.takeIf { it > 0 } ?: old.updatedAt
             }
         )
@@ -234,7 +237,8 @@ object SunlightStore {
             sunlightAt = p.getLong("sunlight_at", updated), luxAt = p.getLong("lux_at", updated),
             weatherAt = p.getLong("weather_at", updated), settingsAt = p.getLong("settings_at", updated),
             samplingIntervalMinutes = p.getInt("sampling_interval_minutes", 15),
-            screenOffWakeEnabled = p.getBoolean("screen_off_wake", false)
+            screenOffWakeEnabled = p.getBoolean("screen_off_wake", false),
+            uvReminderEnabled = p.getBoolean("uv_reminder_enabled", true)
         )
     }
 
@@ -248,6 +252,7 @@ object SunlightStore {
                 putString("sunrise", state.sunrise).putString("sunset", state.sunset)
                 putInt("sampling_interval_minutes", state.samplingIntervalMinutes)
                 putBoolean("screen_off_wake", state.screenOffWakeEnabled)
+                putBoolean("uv_reminder_enabled", state.uvReminderEnabled)
             }.apply()
     }
 
@@ -293,7 +298,7 @@ object SunlightStore {
         putInt("threshold", s.thresholdLux); putFloat("lux", s.latestLux); putLong("updated", s.updatedAt)
         putLong("sunlightAt", s.sunlightAt); putLong("luxAt", s.luxAt)
         putLong("weatherAt", s.weatherAt); putLong("settingsAt", s.settingsAt)
-        putInt("samplingIntervalMinutes", s.samplingIntervalMinutes); putBoolean("screenOffWakeEnabled", s.screenOffWakeEnabled)
+        putInt("samplingIntervalMinutes", s.samplingIntervalMinutes); putBoolean("screenOffWakeEnabled", s.screenOffWakeEnabled); putBoolean("uvReminderEnabled", s.uvReminderEnabled)
         s.uvi?.let { putDouble("uvi", it) }; s.sunrise?.let { putString("sunrise", it) }; s.sunset?.let { putString("sunset", it) }
     }
 
@@ -305,7 +310,8 @@ object SunlightStore {
         luxAt = m.getLong("luxAt", m.getLong("updated")), weatherAt = m.getLong("weatherAt", m.getLong("updated")),
         settingsAt = m.getLong("settingsAt", m.getLong("updated")),
         samplingIntervalMinutes = m.getInt("samplingIntervalMinutes", 15),
-        screenOffWakeEnabled = m.getBoolean("screenOffWakeEnabled", false)
+        screenOffWakeEnabled = m.getBoolean("screenOffWakeEnabled", false),
+        uvReminderEnabled = m.getBoolean("uvReminderEnabled", true)
     )
 }
 

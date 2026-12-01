@@ -53,6 +53,30 @@ internal object SampleRunner {
         // The one publish/refresh for this automatic sample.
         SunlightSyncRouter.publish(app, updated, StateSource.WATCH)
         refreshWatchSurfaces(app)
+        // Daily-deduped high-UV sunscreen reminder: strong outdoor light + known high UVI.
+        if (updated.uvReminderEnabled && eligible && lux >= updated.thresholdLux) {
+            val uvi = updated.uvi
+            if (uvi != null && uvi >= 6.0) {
+                val prefs = app.getSharedPreferences("sunlight_state", Context.MODE_PRIVATE)
+                val today = nowLocal.toLocalDate().toString()
+                if (prefs.getString("notified_uv_day", null) != today) {
+                    val lvlText = when {
+                        uvi < 8.0 -> "UV 偏高 · 出门建议涂防晒、戴帽或墨镜"
+                        else -> "UV 很强 · 出门务必防晒，尽量避开正午暴晒"
+                    }
+                    val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                    if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel("sunlight_uv", "防晒提醒", NotificationManager.IMPORTANCE_DEFAULT))
+                    val title = "紫外线偏高（UV ${String.format(java.util.Locale.US, "%.1f", uvi)}），出门记得防晒"
+                    nm.notify(21, NotificationCompat.Builder(app, "sunlight_uv")
+                        .setSmallIcon(android.R.drawable.ic_dialog_info)
+                        .setContentTitle(title)
+                        .setContentText(lvlText)
+                        .setAutoCancel(true)
+                        .build())
+                    prefs.edit().putString("notified_uv_day", today).apply()
+                }
+            }
+        }
         return true
     }
 

@@ -14,7 +14,7 @@ STATE = {
     "thresholdLux": 1800, "latestLux": 2050.5, "uvi": 3.2,
     "sunrise": "06:20", "sunset": "17:10", "updatedAt": 100,
     "sunlightAt": 80, "luxAt": 90, "weatherAt": 95, "settingsAt": 70,
-    "samplingIntervalMinutes": 15, "screenOffWakeEnabled": False,
+    "samplingIntervalMinutes": 15, "screenOffWakeEnabled": False, "uvReminderEnabled": True,
 }
 
 

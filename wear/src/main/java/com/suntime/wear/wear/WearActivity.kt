@@ -240,6 +240,13 @@ class WearActivity : ComponentActivity() {
                                     }
                                 }
                             }
+                            item { WatchGroupTitle("防晒提醒") }
+                            item {
+                                WatchCard {
+                                    OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(uvReminderEnabled = !it.uvReminderEnabled) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } }) { Text("高紫外线防晒提醒：${if (state.uvReminderEnabled) "开" else "关"}") }
+                                    Text("UV ≥ 6.0 且强光在日出至日落之间时，每天最多提醒一次", color = WatchMuted, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+                                }
+                            }
                             item { WatchGroupTitle("采样频率") }
                             item {
                                 WatchCard {

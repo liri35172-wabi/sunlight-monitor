@@ -131,7 +131,7 @@ object CloudSyncClient {
         put("thresholdLux", s.thresholdLux); put("latestLux", s.latestLux.toDouble()); put("uvi", s.uvi)
         put("sunrise", s.sunrise); put("sunset", s.sunset); put("updatedAt", s.updatedAt)
         put("sunlightAt", s.sunlightAt); put("luxAt", s.luxAt); put("weatherAt", s.weatherAt); put("settingsAt", s.settingsAt)
-        put("samplingIntervalMinutes", s.samplingIntervalMinutes); put("screenOffWakeEnabled", s.screenOffWakeEnabled)
+        put("samplingIntervalMinutes", s.samplingIntervalMinutes); put("screenOffWakeEnabled", s.screenOffWakeEnabled); put("uvReminderEnabled", s.uvReminderEnabled)
         put("source", source.name)
     }.toString()
 
@@ -146,7 +146,8 @@ object CloudSyncClient {
         luxAt = o.optLong("luxAt", o.optLong("updatedAt")), weatherAt = o.optLong("weatherAt", o.optLong("updatedAt")),
         settingsAt = o.optLong("settingsAt", o.optLong("updatedAt")),
         samplingIntervalMinutes = o.optInt("samplingIntervalMinutes", 15),
-        screenOffWakeEnabled = o.optBoolean("screenOffWakeEnabled", false)
+        screenOffWakeEnabled = o.optBoolean("screenOffWakeEnabled", false),
+        uvReminderEnabled = o.optBoolean("uvReminderEnabled", true)
     )
 }
 

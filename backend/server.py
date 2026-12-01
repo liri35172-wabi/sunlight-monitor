@@ -63,6 +63,9 @@ def validate_state(value: object) -> dict:
     screen_off_wake = value.get("screenOffWakeEnabled", False)
     if not isinstance(screen_off_wake, bool):
         raise ValueError("screenOffWakeEnabled must be boolean")
+    uv_reminder = value.get("uvReminderEnabled", True)
+    if not isinstance(uv_reminder, bool):
+        raise ValueError("uvReminderEnabled must be boolean")
     return {
         "day": day.isoformat(),
         "sunlightSeconds": integer("sunlightSeconds"),
@@ -79,6 +82,7 @@ def validate_state(value: object) -> dict:
         "settingsAt": integer("settingsAt") if "settingsAt" in value else integer("updatedAt"),
         "samplingIntervalMinutes": sample_interval,
         "screenOffWakeEnabled": screen_off_wake,
+        "uvReminderEnabled": uv_reminder,
     }
 
 
@@ -122,6 +126,7 @@ def merge_state(existing: dict | None, incoming: dict, source: str = "CLOUD") ->
         result["thresholdLux"] = incoming["thresholdLux"]
         result["samplingIntervalMinutes"] = incoming["samplingIntervalMinutes"]
         result["screenOffWakeEnabled"] = incoming["screenOffWakeEnabled"]
+        result["uvReminderEnabled"] = incoming["uvReminderEnabled"]
         result["settingsAt"] = incoming["settingsAt"]
     result["sunlightAt"] = max(existing["sunlightAt"], incoming["sunlightAt"])
     result["updatedAt"] = max(existing["updatedAt"], incoming["updatedAt"])
