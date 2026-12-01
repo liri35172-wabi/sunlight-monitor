@@ -3,6 +3,9 @@ package org.wabi.sunlight.mobile
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.activity.compose.setContent
@@ -25,9 +28,16 @@ import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import com.google.android.gms.wearable.Wearable
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
+import kotlinx.coroutines.channels.Channel
 import org.wabi.sunlight.shared.*
 import java.net.URL
-import java.net.URLEncoder
 import java.time.LocalDate
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -50,6 +60,10 @@ class MainActivity : ComponentActivity() {
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
         )
         setContent { var state by remember { mutableStateOf(SunlightStore.read(this)) }; var range by remember { mutableIntStateOf(7) }
+            val scope = rememberCoroutineScope()
+            var isMeasuring by remember { mutableStateOf(false) }
+            var phoneLuxResult by remember { mutableStateOf("") }
+            var watchSampleResult by remember { mutableStateOf("") }
             var weatherMessage by remember { mutableStateOf("") }
             DisposableEffect(Unit) {
                 val prefs = getSharedPreferences("sunlight_state", MODE_PRIVATE)
@@ -68,7 +82,29 @@ class MainActivity : ComponentActivity() {
                 Text("今日户外日照", style = MaterialTheme.typography.headlineMedium)
                 Text("${state.sunlightSeconds / 60} / ${state.goalMinutes} 分钟", style = MaterialTheme.typography.headlineLarge)
                 LinearProgressIndicator(progress = { (state.sunlightSeconds / 60f / state.goalMinutes).coerceIn(0f,1f) }, modifier = Modifier.fillMaxWidth())
-                Text("手表最近光照：${state.latestLux.toInt()} lx · 阈值 ${state.thresholdLux} lx")
+                Text("手表最近光照：${state.latestLux.toInt()} lx · 阈值 ${state.thresholdLux} lx · ${if (state.luxAt > 0) SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(state.luxAt)) else "暂无时间"}")
+                Button(enabled = !isMeasuring, onClick = {
+                    isMeasuring = true
+                    phoneLuxResult = "本机测光中…"
+                    watchSampleResult = "正在请求手表…"
+                    val local = scope.async {
+                        try { MobileLightSampler.sampleOnce(this@MainActivity) }
+                        catch (_: Exception) { PhoneLightSample(null, sensorAvailable = true, timedOut = true) }
+                    }
+                    val remote = scope.async { requestWatchSample(this@MainActivity) }
+                    scope.launch {
+                        val phone = local.await()
+                        phoneLuxResult = when {
+                            !phone.sensorAvailable -> "本机无光线传感器"
+                            phone.lux == null -> "本机无有效读数（1.5 秒超时）"
+                            else -> "手机对照：${phone.lux.toInt()} lx（仅本机显示）"
+                        }
+                        watchSampleResult = remote.await()
+                        isMeasuring = false
+                    }
+                }) { Text(if (isMeasuring) "检测中…" else "立即检测") }
+                if (phoneLuxResult.isNotBlank()) Text(phoneLuxResult, style = MaterialTheme.typography.bodySmall)
+                if (watchSampleResult.isNotBlank()) Text(watchSampleResult, style = MaterialTheme.typography.bodySmall)
                 Text("上次云中继成功：${lastSyncAt?.let { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(it)) } ?: "暂无"}", style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Button(onClick = {
@@ -125,6 +161,45 @@ class MainActivity : ComponentActivity() {
             } } }
         }
     }
+    private suspend fun requestWatchSample(context: android.content.Context): String {
+        if (GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) != ConnectionResult.SUCCESS) {
+            return "无 GMS，手表远程测光不可用；手机对照读数仍保留"
+        }
+        val beforeLuxAt = SunlightStore.read(context).luxAt
+        val startedAt = System.currentTimeMillis()
+        return try {
+            withTimeout(5_000L) {
+                val nodes = Wearable.getNodeClient(context).connectedNodes.awaitCompat()
+                if (nodes.isEmpty()) return@withTimeout "手表未连接；手机读数仍可查看"
+                val channel = Channel<SunState>(Channel.CONFLATED)
+                val receiver = object : BroadcastReceiver() {
+                    override fun onReceive(c: android.content.Context?, intent: Intent?) {
+                        val latest = SunlightStore.read(context)
+                        if (latest.luxAt > beforeLuxAt && latest.luxAt >= startedAt) channel.trySend(latest)
+                    }
+                }
+                val filter = IntentFilter(SunlightStore.ACTION_STATE_UPDATED)
+                androidx.core.content.ContextCompat.registerReceiver(context, receiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+                try {
+                    for (node in nodes) {
+                        val delivered = Wearable.getMessageClient(context)
+                            .sendMessage(node.id, "/sunlight/sample_now", byteArrayOf()).awaitCompat()
+                        if (delivered <= 0) return@withTimeout "手表未接收测光请求；手机读数仍可查看"
+                    }
+                    val sample = channel.receive()
+                    "手表已测得 ${sample.latestLux.toInt()} lx · ${SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(sample.luxAt))}"
+                } finally {
+                    context.unregisterReceiver(receiver)
+                    channel.close()
+                }
+            }
+        } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+            "手表检测超时（5 秒）；手机读数仍可查看"
+        } catch (_: Exception) {
+            "手表检测未完成；请确认已连接 Wear OS"
+        }
+    }
+
     private fun refreshWeather(onResult: (String) -> Unit = {}) {
         lifecycleScope.launch {
             try {

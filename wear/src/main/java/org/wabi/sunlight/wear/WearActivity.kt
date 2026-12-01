@@ -34,6 +34,7 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.OutlinedButton
 import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.style.TextAlign
 import org.wabi.sunlight.shared.*
 import java.util.concurrent.TimeUnit
@@ -62,6 +63,9 @@ class WearActivity : ComponentActivity() {
             var cloudToken by remember { mutableStateOf("") }
             var cloudMessage by remember { mutableStateOf(if (CloudSyncClient.isConfigured(this)) "云配置已保存在手表" else "未配置云同步") }
             var syncMessage by remember { mutableStateOf("") }
+            var isSampling by remember { mutableStateOf(false) }
+            var sampleMessage by remember { mutableStateOf("") }
+            val scope = rememberCoroutineScope()
             DisposableEffect(Unit) {
                 val prefs = getSharedPreferences("sunlight_state", MODE_PRIVATE)
                 val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
@@ -110,6 +114,27 @@ class WearActivity : ComponentActivity() {
                         item {
                             Text("${state.latestLux.toInt()} lx", color = Color(0xFFB8C4C0),
                                 style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+                        }
+                        item {
+                            Button(enabled = !isSampling, onClick = {
+                                isSampling = true
+                                sampleMessage = "正在检测…"
+                                scope.launch {
+                                    val result = try { LightSampler.sampleOnce(this@WearActivity) }
+                                    catch (_: Exception) { LightSampleResult(null, null, sensorAvailable = true, timedOut = true) }
+                                    sampleMessage = when {
+                                        !result.sensorAvailable -> "没有光线传感器"
+                                        result.lux == null -> "没有有效读数（1.5 秒超时）"
+                                        else -> "${result.lux.toInt()} lx · ${if (result.lux >= state.thresholdLux) "达到阈值" else "低于阈值"} · ${when (result.worn) { true -> "已佩戴"; false -> "未佩戴"; null -> "佩戴状态未知" }}"
+                                    }
+                                    state = SunlightStore.read(this@WearActivity)
+                                    isSampling = false
+                                }
+                            }) { Text(if (isSampling) "检测中…" else "立即检测") }
+                        }
+                        if (sampleMessage.isNotBlank()) item {
+                            Text(sampleMessage, color = Color(0xFFB8C4C0), style = MaterialTheme.typography.bodySmall,
+                                textAlign = TextAlign.Center)
                         }
                         item { Text("向下滑动：设置", color = Color(0xFF8A9B95), style = MaterialTheme.typography.bodySmall) }
                         item { Text("日照设置", color = WatchWhite, style = MaterialTheme.typography.titleMedium) }

@@ -3,50 +3,30 @@ package org.wabi.sunlight.wear
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import kotlinx.coroutines.delay
 import org.wabi.sunlight.shared.*
 import java.time.LocalTime
 import java.time.LocalDateTime
 import java.time.Duration
-import java.time.format.DateTimeFormatter
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
 
 class LightSampleWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val manager = applicationContext.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-        val light = manager.getDefaultSensor(Sensor.TYPE_LIGHT) ?: return Result.success()
-        val offBody = manager.getDefaultSensor(Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT)
-        val lux = AtomicReference<Float?>(null)
-        val onBody = AtomicBoolean(offBody == null)
-        val listener = object : SensorEventListener {
-            override fun onSensorChanged(event: SensorEvent) {
-                if (event.sensor.type == Sensor.TYPE_LIGHT) event.values.firstOrNull()?.takeIf { it.isFinite() && it >= 0f }?.let(lux::set)
-                if (event.sensor.type == Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT) onBody.set((event.values.firstOrNull() ?: 0f) > 0.5f)
-            }
-            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
-        }
-        manager.registerListener(listener, light, SensorManager.SENSOR_DELAY_NORMAL)
-        offBody?.let { manager.registerListener(listener, it, SensorManager.SENSOR_DELAY_NORMAL) }
-        try { delay(1200) } finally { manager.unregisterListener(listener) }
-        val sampledLux = lux.get() ?: return Result.success()
-        val now = System.currentTimeMillis(); val prefs = applicationContext.getSharedPreferences("sample", Context.MODE_PRIVATE)
+        val result = LightSampler.sampleOnce(applicationContext)
+        val lux = result.lux ?: return Result.success()
+        val now = System.currentTimeMillis()
+        val prefs = applicationContext.getSharedPreferences("sample", Context.MODE_PRIVATE)
         val last = prefs.getLong("last", now)
-        val s = SunlightStore.read(applicationContext)
-        val t = LocalTime.now()
-        val sunrise = parseTime(s.sunrise) ?: LocalTime.of(6,0); val sunset = parseTime(s.sunset) ?: LocalTime.of(18,0)
-        val daylight = !t.isBefore(sunrise) && t.isBefore(sunset)
-        val eligible = daylight && onBody.get()
+        val state = SunlightStore.read(applicationContext)
+        val currentTime = LocalTime.now()
+        val sunrise = parseTime(state.sunrise) ?: LocalTime.of(6, 0)
+        val sunset = parseTime(state.sunset) ?: LocalTime.of(18, 0)
+        val daylight = !currentTime.isBefore(sunrise) && currentTime.isBefore(sunset)
+        val eligible = daylight && result.worn != false
         prefs.edit().putLong("last", now).apply()
-        val updated = SunlightStore.addSample(applicationContext, sampledLux, ((now-last)/1000).coerceIn(0,900), eligible)
+        val updated = SunlightStore.addSample(applicationContext, lux, ((now - last) / 1000).coerceIn(0, 900), eligible)
         SunlightSyncRouter.publish(applicationContext, updated, StateSource.WATCH)
         androidx.wear.tiles.TileService.getUpdater(applicationContext).requestUpdate(SunlightTileService::class.java)
         androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester
@@ -54,7 +34,10 @@ class LightSampleWorker(context: Context, params: WorkerParameters) : CoroutineW
             .requestUpdateAll()
         return Result.success()
     }
-    private fun parseTime(value: String?): LocalTime? = try { value?.let { LocalTime.parse(it.substringAfter('T').take(5), DateTimeFormatter.ofPattern("H:mm")) } } catch (_: Exception) { null }
+
+    private fun parseTime(value: String?): LocalTime? = try {
+        value?.let { LocalTime.parse(it.substringAfter('T').take(5)) }
+    } catch (_: Exception) { null }
 }
 
 class GoalReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
