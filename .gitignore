@@ -9,3 +9,8 @@ local.properties
 __pycache__/
 *.pyc
 backend/*.db
+*.p12
+*.pem
+*.key
+keystore.properties
+local.signing.properties

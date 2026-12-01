@@ -31,7 +31,10 @@ internal object SampleRunner {
         val sunset = parseTime(before.sunset) ?: LocalTime.of(18, 0)
         val localTime = nowLocal.toLocalTime()
         if (localTime.isBefore(sunrise) || !localTime.isBefore(sunset)) return false
-        val result = LightSampler.sampleOnce(app)
+        val interactive = (app.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive
+        val result = try { LightSampler.sampleOnce(app) }
+            catch (_: Exception) { LightSampleResult(null, null, sensorAvailable = true, timedOut = true) }
+        SamplingDebugLog.record(app, SamplingDebugSource.AUTOMATIC, interactive, result)
         val lux = result.lux ?: return false
         val now = System.currentTimeMillis()
         val prefs = app.getSharedPreferences("sample", Context.MODE_PRIVATE)

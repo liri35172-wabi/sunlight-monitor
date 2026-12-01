@@ -37,6 +37,7 @@ import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.OutlinedButton
 import androidx.compose.runtime.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import androidx.compose.ui.text.style.TextAlign
 import org.wabi.sunlight.shared.*
 import java.util.concurrent.TimeUnit
@@ -64,6 +65,7 @@ class WearActivity : ComponentActivity() {
             var syncMessage by remember { mutableStateOf("") }
             var isSampling by remember { mutableStateOf(false) }
             var sampleMessage by remember { mutableStateOf("") }
+            var sampleLog by remember { mutableStateOf(SamplingDebugLog.read(this)) }
             val scope = rememberCoroutineScope()
             val listState = rememberScalingLazyListState()
             fun updateSampling(interval: Int, wake: Boolean = state.screenOffWakeEnabled) {
@@ -86,6 +88,14 @@ class WearActivity : ComponentActivity() {
                         applicationContext, android.content.ComponentName(applicationContext, SunlightComplicationService::class.java)
                     ).requestUpdateAll()
                     GoalReminderWorker.scheduleNext(applicationContext)
+                }
+                prefs.registerOnSharedPreferenceChangeListener(listener)
+                onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+            }
+            DisposableEffect(Unit) {
+                val prefs = getSharedPreferences(SamplingDebugLog.PREFERENCES, MODE_PRIVATE)
+                val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+                    sampleLog = SamplingDebugLog.read(this@WearActivity)
                 }
                 prefs.registerOnSharedPreferenceChangeListener(listener)
                 onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
@@ -131,8 +141,9 @@ class WearActivity : ComponentActivity() {
                         item {
                             Button(enabled = !isSampling, onClick = {
                                 isSampling = true
-                                sampleMessage = "正在检测…"
+                                sampleMessage = "请移开手指，1 秒后检测…"
                                 scope.launch {
+                                    delay(1_000L)
                                     val result = try { LightSampler.sampleOnce(this@WearActivity) }
                                     catch (_: Exception) { LightSampleResult(null, null, sensorAvailable = true, timedOut = true) }
                                     sampleMessage = when {
@@ -165,8 +176,8 @@ class WearActivity : ComponentActivity() {
                                 OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(thresholdLux = (it.thresholdLux + 100).coerceAtMost(20000)) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } }) { Text("阈值 +") }
                             }
                         }
-                        item { Text("实验性功能：高精度采样", color = WatchWhite, style = MaterialTheme.typography.titleMedium) }
-                        item { Text("高频模式用 AlarmManager 链式采样，仅日出至日落；充电时跳过。Android 省电模式可能延后闹钟，3/5 分钟不是准点保证，且更耗电。", color = Color(0xFFB8C4C0), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall) }
+                        item { Text("采样频率（可选）", color = WatchWhite, style = MaterialTheme.typography.titleMedium) }
+                        item { Text("默认约每 15 分钟测一次。选择 5 分钟或 3 分钟会更频繁测量，也更耗电；只在日出到日落间安排，充电时跳过。省电模式可能推迟测量；若系统未允许精确提醒，会改用时间更不确定的提醒，因此间隔不是准点保证。", color = Color(0xFFB8C4C0), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall) }
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 OutlinedButton(onClick = { updateSampling(15) }) { Text(if (state.samplingIntervalMinutes == 15) "✓ 标准 · 15 分钟" else "标准 · 15 分钟") }
@@ -179,14 +190,14 @@ class WearActivity : ComponentActivity() {
                                 updateSampling(state.samplingIntervalMinutes, !state.screenOffWakeEnabled)
                             }) { Text("息屏短时采样：${if (state.screenOffWakeEnabled) "开" else "关"}") }
                         }
-                        item { Text("息屏选项默认关闭；开启后高频闹钟会尝试用最长 3 秒 CPU 唤醒锁静默读传感器，不主动点亮屏幕，也不保证绕过息屏传感器限制。关闭时息屏高频任务跳过；本版不会弹后台界面或造成闪屏。", color = Color(0xFF8A9B95), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall) }
-                        item { Text("无 GMS 云同步", color = WatchWhite, style = MaterialTheme.typography.titleMedium) }
-                        item { Text("在手机与手表分别填入同一 HTTPS 地址和 token。此配置只保存在本手表。", color = Color(0xFFB8C4C0), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall) }
+                        item { Text("息屏测量默认关闭。开启后，手表息屏时会短暂尝试测量，但不会点亮屏幕或弹出界面；部分手表会在息屏时停用光线感应器，因此可能没有读数。此选项只在 3 分钟或 5 分钟模式下生效。", color = Color(0xFF8A9B95), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall) }
+                        item { Text("备用云端同步（高级设置）", color = WatchWhite, style = MaterialTheme.typography.titleMedium) }
+                        item { Text("只有配对同步不可用、且你已准备云端服务时才需要设置。请在手机和手表分别保存同一服务地址与访问口令；这组信息只保存在本手表。", color = Color(0xFFB8C4C0), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall) }
                         item {
-                            WatchInput("HTTPS 服务根地址", cloudUrl, { cloudUrl = it }, KeyboardType.Uri)
+                            WatchInput("云端服务 HTTPS 地址", cloudUrl, { cloudUrl = it }, KeyboardType.Uri)
                         }
                         item {
-                            WatchInput("Bearer token（至少 32 字符）", cloudToken, { cloudToken = it }, KeyboardType.Password, true)
+                            WatchInput("云端访问口令（至少 32 个字符）", cloudToken, { cloudToken = it }, KeyboardType.Password, true)
                         }
                         item {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -208,6 +219,13 @@ class WearActivity : ComponentActivity() {
                         }
                         item { Text(cloudMessage, color = Color(0xFFB8C4C0), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall) }
                         if (syncMessage.isNotBlank()) item { Text(syncMessage, color = Color(0xFFB8C4C0), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall) }
+                        item { Text("最近采样记录（仅保存在手表）", color = WatchWhite, style = MaterialTheme.typography.titleSmall) }
+                        if (sampleLog.isEmpty()) item { Text("暂无自动或远程采样记录", color = Color(0xFF8A9B95), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall) }
+                        sampleLog.forEach { entry ->
+                            item(key = "sample_log_${entry.timestamp}_${entry.source}") {
+                                Text(entry.displayText(), color = Color(0xFFB8C4C0), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
                         item { Text("日照时间是稀疏光照采样估算，不是 UV 测量或医学建议。", color = Color(0xFF8A9B95), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall) }
                     }
                 }

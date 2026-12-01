@@ -32,7 +32,12 @@ class SunlightListener : WearableListenerService() {
                 val after = SunlightStore.mergeIncoming(this, SunlightStore.fromMap(DataMap.fromByteArray(event.data)), StateSource.MOBILE)
                 if (before.samplingIntervalMinutes != after.samplingIntervalMinutes || before.screenOffWakeEnabled != after.screenOffWakeEnabled || before.sunrise != after.sunrise || before.sunset != after.sunset) HighFreqSampleScheduler.reconcile(this)
             }
-            "/sunlight/sample_now" -> serviceScope.launch { LightSampler.sampleOnce(applicationContext) }
+            "/sunlight/sample_now" -> serviceScope.launch {
+                val interactive = (getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager).isInteractive
+                val result = try { LightSampler.sampleOnce(applicationContext) }
+                    catch (_: Exception) { LightSampleResult(null, null, sensorAvailable = true, timedOut = true) }
+                SamplingDebugLog.record(applicationContext, SamplingDebugSource.REMOTE, interactive, result)
+            }
         }
     }
 

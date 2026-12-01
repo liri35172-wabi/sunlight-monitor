@@ -7,6 +7,8 @@ import android.content.BroadcastReceiver
 import android.content.Intent
 import android.content.IntentFilter
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.lifecycleScope
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -53,6 +55,10 @@ class MainActivity : ComponentActivity() {
     }
     private val noticePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+        )
         if (android.os.Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) noticePermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         WorkManager.getInstance(this).enqueueUniquePeriodicWork(
             "sunlight_weather_refresh", ExistingPeriodicWorkPolicy.KEEP,
@@ -78,7 +84,7 @@ class MainActivity : ComponentActivity() {
             var cloudUrl by remember { mutableStateOf(CloudSyncClient.configuredBaseUrl(this) ?: "") }
             var cloudToken by remember { mutableStateOf("") }
             var cloudMessage by remember { mutableStateOf(if (CloudSyncClient.isConfigured(this)) "此手机已保存云同步配置" else "尚未配置云同步") }
-            MaterialTheme { Surface(Modifier.fillMaxSize()) { Column(Modifier.padding(24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            MaterialTheme { Surface(Modifier.fillMaxSize()) { Column(Modifier.systemBarsPadding().padding(24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("今日户外日照", style = MaterialTheme.typography.headlineMedium)
                 Text("${state.sunlightSeconds / 60} / ${state.goalMinutes} 分钟", style = MaterialTheme.typography.headlineLarge)
                 LinearProgressIndicator(progress = { (state.sunlightSeconds / 60f / state.goalMinutes).coerceIn(0f,1f) }, modifier = Modifier.fillMaxWidth())
@@ -105,7 +111,7 @@ class MainActivity : ComponentActivity() {
                 }) { Text(if (isMeasuring) "检测中…" else "立即检测") }
                 if (phoneLuxResult.isNotBlank()) Text(phoneLuxResult, style = MaterialTheme.typography.bodySmall)
                 if (watchSampleResult.isNotBlank()) Text(watchSampleResult, style = MaterialTheme.typography.bodySmall)
-                Text("上次云中继成功：${lastSyncAt?.let { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(it)) } ?: "暂无"}", style = MaterialTheme.typography.bodySmall)
+                Text("上次同步：${lastSyncAt?.let { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(it)) } ?: "暂无"}", style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Button(onClick = {
                         syncMessage = "正在同步…"
@@ -142,8 +148,8 @@ class MainActivity : ComponentActivity() {
                     }) { Text("更新天气") }
                 }
                 HorizontalDivider()
-                Text("实验性功能：高精度采样", style = MaterialTheme.typography.titleMedium)
-                Text("标准模式每 15 分钟由 WorkManager 采样；高精度模式用 AlarmManager 链式采样，只安排在日出至日落并在充电时跳过。更频繁会增加耗电；Doze 可能延后 3/5 分钟闹钟，不保证准点。息屏选项开启后高频任务会尝试短时静默采样；关闭时息屏任务跳过。本版不强制点亮屏幕，也不能保证系统允许屏下光感。", style = MaterialTheme.typography.bodySmall)
+                Text("采样频率（可选）", style = MaterialTheme.typography.titleMedium)
+                Text("默认每约 15 分钟测一次。选择 5 分钟或 3 分钟会更频繁地测量，也更耗电；只在日出到日落间安排，充电时跳过。系统省电可能推迟测量；没有精确提醒权限时会改用时间更不确定的提醒，所以间隔不是准点保证。", style = MaterialTheme.typography.bodySmall)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     FilterChip(selected = state.samplingIntervalMinutes == 15, onClick = {
                         state = SunlightStore.update(this@MainActivity) { it.copy(samplingIntervalMinutes = 15, screenOffWakeEnabled = false) }
@@ -159,7 +165,7 @@ class MainActivity : ComponentActivity() {
                     }, label = { Text("3 分") })
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text("息屏短时采样（默认关闭）", style = MaterialTheme.typography.bodyMedium)
+                    Text("手表息屏时也尝试测量（默认关闭）", style = MaterialTheme.typography.bodyMedium)
                     Switch(checked = state.screenOffWakeEnabled && state.samplingIntervalMinutes != 15,
                         enabled = state.samplingIntervalMinutes != 15,
                         onCheckedChange = { enabled ->
@@ -167,14 +173,14 @@ class MainActivity : ComponentActivity() {
                                 .also { SunlightSyncRouter.publish(this@MainActivity, it, StateSource.MOBILE) }
                         })
                 }
-                Text("设置会同步到手表；若仅本机存储可用，则此项不会影响手表调度。开启后仅对息屏高频任务尝试最长 3 秒 CPU 唤醒锁；不点亮屏幕、不弹界面，系统仍可能禁用传感器。", style = MaterialTheme.typography.bodySmall)
+                Text("开启后，手表息屏时会短暂尝试测量，但不会点亮屏幕或弹出界面；部分手表会在息屏时停用光线感应器，因此可能没有读数。此选项只在选择 3 分钟或 5 分钟时生效。设置会尝试同步到手表；若未连接，手表可能仍使用自己的设置。", style = MaterialTheme.typography.bodySmall)
                 Text(weatherMessage, style = MaterialTheme.typography.bodySmall)
                 Text("日照分钟为稀疏腕部光照采样的估算值，不等于 UV 剂量或医学建议。", style = MaterialTheme.typography.bodySmall)
                 HorizontalDivider()
-                Text("无 GMS 云同步", style = MaterialTheme.typography.titleMedium)
-                Text("填已部署服务的 HTTPS 根地址（不要加 /v1/sunlight/state）和服务器 Bearer token。配置仅加密保存在本手机；手表需在手表 App 内单独设置同一组值，不会读取手机存储。", style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(value = cloudUrl, onValueChange = { cloudUrl = it }, label = { Text("HTTPS 服务根地址") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = cloudToken, onValueChange = { cloudToken = it }, label = { Text("Bearer token（至少 32 字符）") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                Text("备用云端同步（高级设置）", style = MaterialTheme.typography.titleMedium)
+                "只有手表与手机无法使用配对同步、且你已自行准备云端服务时才需要这里。请填服务提供的 HTTPS 地址和访问口令；在手机和手表上分别保存同一组信息。信息各自加密保存在设备上，不会自动从手机复制到手表。"
+                OutlinedTextField(value = cloudUrl, onValueChange = { cloudUrl = it }, label = { Text("云端服务 HTTPS 地址") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = cloudToken, onValueChange = { cloudToken = it }, label = { Text("云端访问口令（至少 32 个字符）") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = {
                         try {

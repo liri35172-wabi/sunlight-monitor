@@ -1,15 +1,32 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
+val sunlightStorePath = System.getenv("SUNLIGHT_STORE_FILE")?.takeIf { it.isNotBlank() }
+val sunlightSigningValues = listOf(
+    System.getenv("SUNLIGHT_STORE_PASSWORD"),
+    System.getenv("SUNLIGHT_KEY_ALIAS"),
+    System.getenv("SUNLIGHT_KEY_PASSWORD")
+)
+if (sunlightStorePath != null) require(sunlightSigningValues.all { !it.isNullOrBlank() }) {
+    "SUNLIGHT_STORE_FILE requires SUNLIGHT_STORE_PASSWORD, SUNLIGHT_KEY_ALIAS and SUNLIGHT_KEY_PASSWORD"
+}
+
 android {
-    val signingStore = System.getenv("SUNLIGHT_STORE_FILE")
     signingConfigs {
-        if (!signingStore.isNullOrBlank()) create("sunlightRelease") {
-            storeFile = file(signingStore)
+        if (sunlightStorePath != null) create("sunlight") {
+            storeFile = rootProject.file(sunlightStorePath)
             storePassword = System.getenv("SUNLIGHT_STORE_PASSWORD")
             keyAlias = System.getenv("SUNLIGHT_KEY_ALIAS")
             keyPassword = System.getenv("SUNLIGHT_KEY_PASSWORD")
         }
     }
-    buildTypes { getByName("release") { if (!signingStore.isNullOrBlank()) signingConfig = signingConfigs.getByName("sunlightRelease") } }
+    buildTypes {
+        getByName("debug") {
+            signingConfig = if (sunlightStorePath != null) signingConfigs.getByName("sunlight")
+                else signingConfigs.getByName("debug")
+        }
+        getByName("release") {
+            if (sunlightStorePath != null) signingConfig = signingConfigs.getByName("sunlight")
+        }
+    }
     namespace = "org.wabi.sunlight.wear"; compileSdk = 35
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
