@@ -285,7 +285,7 @@ class MainActivity : ComponentActivity() {
                                     if (weatherMessage.isNotBlank()) Text(weatherMessage, style = MaterialTheme.typography.bodySmall, color = Color(0xFF8A8177))
                                 }
                                 SunCard("日照趋势", action = {
-                                    CompactSegmented(listOf(7 to "7 天", 30 to "30 天"), range) { range = it }
+                                    Box(Modifier.width(168.dp)) { CompactSegmented(listOf(7 to "7 天", 30 to "30 天"), range) { range = it } }
                                 }) {
                                     Text("目标虚线为每日 ${state.goalMinutes} 分钟", style = MaterialTheme.typography.bodySmall, color = Color(0xFF8A8177))
                                     SunTrend(range, SunlightStore.history(this@MainActivity, range), state.goalMinutes.toFloat())
