@@ -32,7 +32,9 @@ internal object SampleRunner {
         val localTime = nowLocal.toLocalTime()
         if (localTime.isBefore(sunrise) || !localTime.isBefore(sunset)) return false
         val interactive = (app.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive
-        val result = try { LightSampler.sampleOnce(app) }
+        // SampleRunner owns the single sync/refresh for automatic samples:
+        // LightSampler only stores the reading here, without publishing again.
+        val result = try { LightSampler.sampleOnce(app, publishAndRefresh = false) }
             catch (_: Exception) { LightSampleResult(null, null, sensorAvailable = true, timedOut = true) }
         SamplingDebugLog.record(app, SamplingDebugSource.AUTOMATIC, interactive, result)
         val lux = result.lux ?: return false
@@ -48,6 +50,7 @@ internal object SampleRunner {
         val eligible = result.worn != false
         prefs.edit().putLong("last", now).apply()
         val updated = SunlightStore.addSample(app, lux, seconds, eligible)
+        // The one publish/refresh for this automatic sample.
         SunlightSyncRouter.publish(app, updated, StateSource.WATCH)
         refreshWatchSurfaces(app)
         return true

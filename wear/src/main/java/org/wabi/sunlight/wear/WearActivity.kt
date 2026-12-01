@@ -22,7 +22,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,6 +46,32 @@ import java.util.concurrent.TimeUnit
 
 private val WatchBlack = Color(0xFF000000)
 private val WatchWhite = Color(0xFFFFFFFF)
+
+private val WatchSunAmber = Color(0xFFF59E0B)
+private val WatchSunOrange = Color(0xFFE07A2B)
+private val WatchSunGreen = Color(0xFF2E9E6B)
+private val WatchCardColor = Color(0xFF1A1A1A)
+private val WatchCardOutline = Color(0xFF2A2A2A)
+private val WatchMuted = Color(0xFFB8C4C0)
+private val WatchMutedDark = Color(0xFF8A9B95)
+
+@Composable
+private fun WatchGroupTitle(text: String) {
+    Text(text, color = WatchWhite, style = MaterialTheme.typography.titleSmall)
+}
+
+@Composable
+private fun WatchCard(content: @Composable ColumnScope.() -> Unit) {
+    Box(
+        Modifier.fillMaxWidth()
+            .background(WatchCardColor, RoundedCornerShape(20.dp))
+            .border(0.5.dp, WatchCardOutline, RoundedCornerShape(20.dp))
+            .padding(12.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) { content() }
+    }
+}
+
 
 class WearActivity : ComponentActivity() {
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -101,132 +129,162 @@ class WearActivity : ComponentActivity() {
                 onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
             }
 
+            var showSettings by remember { mutableStateOf(false) }
+            var expandedCloud by remember { mutableStateOf(false) }
             MaterialTheme {
-                Box(Modifier.fillMaxSize().background(WatchBlack)) {
-                    ScalingLazyColumn(
-                        state = listState,
-                        flingBehavior = ScalingLazyColumnDefaults.snapFlingBehavior(listState),
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 26.dp, vertical = 28.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        autoCentering = AutoCenteringParams(itemIndex = 0)
-                    ) {
-                        item {
-                            Box(Modifier.size(104.dp), contentAlignment = Alignment.Center) {
-                                Canvas(Modifier.fillMaxSize()) {
-                                    val stroke = 7.dp.toPx()
-                                    val inset = stroke / 2
-                                    drawArc(Color(0xFF343434), -90f, 360f, false,
-                                        topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
-                                        size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
-                                        style = Stroke(stroke, cap = StrokeCap.Round))
-                                    val progress = (state.sunlightSeconds / 60f / state.goalMinutes.coerceAtLeast(1)).coerceIn(0f, 1f)
-                                    if (progress > 0f) drawArc(Color(0xFF63D6A0), -90f, 360f * progress, false,
-                                        topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
-                                        size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
-                                        style = Stroke(stroke, cap = StrokeCap.Round))
-                                }
-                                Text("${(state.sunlightSeconds / 60f / state.goalMinutes.coerceAtLeast(1) * 100).toInt()}%",
-                                    color = WatchWhite, style = MaterialTheme.typography.titleLarge)
-                            }
-                        }
-                        item {
-                            Text("${state.sunlightSeconds / 60} / ${state.goalMinutes} 分钟",
-                                color = WatchWhite, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-                        }
-                        item {
-                            Text("${state.latestLux.toInt()} lx", color = Color(0xFFB8C4C0),
-                                style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
-                        }
-                        item {
-                            Button(enabled = !isSampling, onClick = {
-                                isSampling = true
-                                sampleMessage = "请移开手指，1 秒后检测…"
-                                scope.launch {
-                                    delay(1_000L)
-                                    val result = try { LightSampler.sampleOnce(this@WearActivity) }
-                                    catch (_: Exception) { LightSampleResult(null, null, sensorAvailable = true, timedOut = true) }
-                                    sampleMessage = when {
-                                        !result.sensorAvailable -> "没有光线传感器"
-                                        result.lux == null -> "没有有效读数（2.5 秒超时）"
-                                        else -> "${result.lux.toInt()} lx · ${if (result.lux >= state.thresholdLux) "达到阈值" else "低于阈值"} · ${when (result.worn) { true -> "已佩戴"; false -> "未佩戴"; null -> "佩戴状态未知" }}"
+                Box(
+                    Modifier.fillMaxSize()
+                        .background(WatchBlack)
+                        .then(if (showSettings) Modifier.pointerInput(Unit) {
+                            var totalDrag = 0f
+                            detectHorizontalDragGestures(
+                                onHorizontalDrag = { _, dragAmount ->
+                                    totalDrag += dragAmount
+                                    // A clear rightward swipe returns to the minimal home screen.
+                                    if (totalDrag > 80f) showSettings = false
+                                },
+                                onDragEnd = { totalDrag = 0f }
+                            )
+                        } else Modifier)
+                ) {
+                    if (!showSettings) {
+                        val progress = (state.sunlightSeconds / 60f / state.goalMinutes.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        val reached = progress >= 1f
+                        Column(
+                            Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 30.dp),
+                            verticalArrangement = Arrangement.SpaceBetween,
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(Modifier.size(112.dp), contentAlignment = Alignment.Center) {
+                                    Canvas(Modifier.fillMaxSize()) {
+                                        val stroke = 7.dp.toPx()
+                                        val inset = stroke / 2
+                                        drawArc(Color(0xFF343434), -90f, 360f, false,
+                                            topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+                                            size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
+                                            style = Stroke(stroke, cap = StrokeCap.Round))
+                                        if (progress > 0f) drawArc(if (reached) WatchSunGreen else WatchSunAmber, -90f, 360f * progress, false,
+                                            topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+                                            size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
+                                            style = Stroke(stroke, cap = StrokeCap.Round))
                                     }
-                                    state = SunlightStore.read(this@WearActivity)
-                                    isSampling = false
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text("${(progress * 100).toInt()}%", color = WatchWhite, style = MaterialTheme.typography.titleLarge)
+                                        if (reached) Text("已达标", color = WatchSunGreen, style = MaterialTheme.typography.labelSmall)
+                                    }
                                 }
-                            }) { Text(if (isSampling) "检测中…" else "立即检测") }
-                        }
-                        if (sampleMessage.isNotBlank()) item {
-                            Text(sampleMessage, color = Color(0xFFB8C4C0), style = MaterialTheme.typography.bodySmall,
-                                textAlign = TextAlign.Center)
-                        }
-                        item { Text("向下滑动：设置", color = Color(0xFF8A9B95), style = MaterialTheme.typography.bodySmall) }
-                        item { Text("日照设置", color = WatchWhite, style = MaterialTheme.typography.titleMedium) }
-                        item { Text("每日目标：${state.goalMinutes} 分钟", color = WatchWhite, textAlign = TextAlign.Center) }
-                        item {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(goalMinutes = (it.goalMinutes - 5).coerceAtLeast(5)) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } }) { Text("目标 −") }
-                                OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(goalMinutes = it.goalMinutes + 5) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } }) { Text("目标 +") }
+                                Text("${state.sunlightSeconds / 60} / ${state.goalMinutes} 分钟", color = WatchWhite, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 10.dp), textAlign = TextAlign.Center)
+                                Text("${state.latestLux.toInt()} lx", color = WatchSunAmber, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 4.dp), textAlign = TextAlign.Center)
                             }
-                        }
-                        item { Text("光照阈值：${state.thresholdLux} lx", color = WatchWhite, textAlign = TextAlign.Center) }
-                        item {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(thresholdLux = (it.thresholdLux - 100).coerceAtLeast(300)) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } }) { Text("阈值 −") }
-                                OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(thresholdLux = (it.thresholdLux + 100).coerceAtMost(20000)) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } }) { Text("阈值 +") }
-                            }
-                        }
-                        item { Text("采样频率（可选）", color = WatchWhite, style = MaterialTheme.typography.titleMedium) }
-                        item { Text("默认约每 15 分钟测一次。选择 5 分钟或 3 分钟会更频繁测量，也更耗电；只在日出到日落间安排，充电时跳过。省电模式可能推迟测量；若系统未允许精确提醒，会改用时间更不确定的提醒，因此间隔不是准点保证。", color = Color(0xFFB8C4C0), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall) }
-                        item {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                OutlinedButton(onClick = { updateSampling(15) }) { Text(if (state.samplingIntervalMinutes == 15) "✓ 标准 · 15 分钟" else "标准 · 15 分钟") }
-                                OutlinedButton(onClick = { updateSampling(5) }) { Text(if (state.samplingIntervalMinutes == 5) "✓ 高精度 · 5 分钟" else "高精度 · 5 分钟") }
-                                OutlinedButton(onClick = { updateSampling(3) }) { Text(if (state.samplingIntervalMinutes == 3) "✓ 高精度 · 3 分钟" else "高精度 · 3 分钟") }
-                            }
-                        }
-                        item {
-                            OutlinedButton(enabled = state.samplingIntervalMinutes != 15, onClick = {
-                                updateSampling(state.samplingIntervalMinutes, !state.screenOffWakeEnabled)
-                            }) { Text("息屏短时采样：${if (state.screenOffWakeEnabled) "开" else "关"}") }
-                        }
-                        item { Text("息屏测量默认关闭。开启后，手表息屏时会短暂尝试测量，但不会点亮屏幕或弹出界面；部分手表会在息屏时停用光线感应器，因此可能没有读数。此选项只在 3 分钟或 5 分钟模式下生效。", color = Color(0xFF8A9B95), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall) }
-                        item { Text("备用云端同步（高级设置）", color = WatchWhite, style = MaterialTheme.typography.titleMedium) }
-                        item { Text("只有配对同步不可用、且你已准备云端服务时才需要设置。请在手机和手表分别保存同一服务地址与访问口令；这组信息只保存在本手表。", color = Color(0xFFB8C4C0), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall) }
-                        item {
-                            WatchInput("云端服务 HTTPS 地址", cloudUrl, { cloudUrl = it }, KeyboardType.Uri)
-                        }
-                        item {
-                            WatchInput("云端访问口令（至少 32 个字符）", cloudToken, { cloudToken = it }, KeyboardType.Password, true)
-                        }
-                        item {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = {
-                                    try {
-                                        CloudSyncClient.configure(this@WearActivity, cloudUrl, cloudToken)
-                                        cloudToken = ""
-                                        cloudMessage = "已加密保存在手表；尚未测试连接。"
-                                    } catch (e: Exception) { cloudMessage = e.message ?: "配置无效" }
-                                }) { Text("保存") }
-                                OutlinedButton(onClick = {
-                                    syncMessage = "正在同步…"
-                                    SunlightSyncRouter.syncNow(this@WearActivity, SunlightStore.read(this@WearActivity), StateSource.WATCH) { _, message ->
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(enabled = !isSampling, onClick = {
+                                    isSampling = true
+                                    sampleMessage = "请移开手指，1 秒后检测…"
+                                    scope.launch {
+                                        delay(1_000L)
+                                        val result = try { LightSampler.sampleOnce(this@WearActivity) }
+                                        catch (_: Exception) { LightSampleResult(null, null, sensorAvailable = true, timedOut = true) }
+                                        sampleMessage = when {
+                                            !result.sensorAvailable -> "没有光线传感器"
+                                            result.lux == null -> "没有有效读数（2.5 秒超时）"
+                                            else -> "${result.lux.toInt()} lx · ${if (result.lux >= state.thresholdLux) "已达标" else "未达标"} · ${when (result.worn) { true -> "已佩戴"; false -> "未佩戴"; null -> "佩戴未知" }}"
+                                        }
                                         state = SunlightStore.read(this@WearActivity)
-                                        syncMessage = message
+                                        isSampling = false
                                     }
-                                }) { Text("立即同步") }
+                                }) { Text(if (isSampling) "检测中…" else "立即检测") }
+                                if (sampleMessage.isNotBlank()) Text(sampleMessage, color = WatchMuted, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+                                OutlinedButton(onClick = { showSettings = true }) { Text("设置") }
+                                Text("日照时间是采样估算，不是 UV 或医学测量", color = WatchMutedDark, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
                             }
                         }
-                        item { Text(cloudMessage, color = Color(0xFFB8C4C0), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall) }
-                        if (syncMessage.isNotBlank()) item { Text(syncMessage, color = Color(0xFFB8C4C0), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall) }
-                        item { Text("最近采样记录（仅保存在手表）", color = WatchWhite, style = MaterialTheme.typography.titleSmall) }
-                        if (sampleLog.isEmpty()) item { Text("暂无自动或远程采样记录", color = Color(0xFF8A9B95), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall) }
-                        sampleLog.forEach { entry ->
-                            item(key = "sample_log_${entry.timestamp}_${entry.source}") {
-                                Text(entry.displayText(), color = Color(0xFFB8C4C0), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        ScalingLazyColumn(
+                            state = listState,
+                            flingBehavior = ScalingLazyColumnDefaults.snapFlingBehavior(listState),
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = 26.dp, vertical = 28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            autoCentering = AutoCenteringParams(itemIndex = 0)
+                        ) {
+                            item {
+                                OutlinedButton(onClick = { showSettings = false }) { Text("‹ 返回") }
                             }
+                            item { WatchGroupTitle("今日目标") }
+                            item {
+                                WatchCard {
+                                    Text("每天目标  ${state.goalMinutes} 分钟", color = WatchWhite, textAlign = TextAlign.Center)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(goalMinutes = (it.goalMinutes - 5).coerceAtLeast(5)) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } }) { Text("目标 −") }
+                                        OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(goalMinutes = it.goalMinutes + 5) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } }) { Text("目标 +") }
+                                    }
+                                }
+                            }
+                            item { WatchGroupTitle("光照阈值") }
+                            item {
+                                WatchCard {
+                                    Text("超过 ${state.thresholdLux} lx 记时间", color = WatchWhite, textAlign = TextAlign.Center)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(thresholdLux = (it.thresholdLux - 100).coerceAtLeast(300)) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } }) { Text("阈值 −") }
+                                        OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(thresholdLux = (it.thresholdLux + 100).coerceAtMost(20000)) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } }) { Text("阈值 +") }
+                                    }
+                                }
+                            }
+                            item { WatchGroupTitle("采样频率") }
+                            item {
+                                WatchCard {
+                                    OutlinedButton(onClick = { updateSampling(15) }) { Text(if (state.samplingIntervalMinutes == 15) "✓ 标准 · 15 分钟" else "标准 · 15 分钟") }
+                                    OutlinedButton(onClick = { updateSampling(5) }) { Text(if (state.samplingIntervalMinutes == 5) "✓ 高精度 · 5 分钟" else "高精度 · 5 分钟") }
+                                    OutlinedButton(onClick = { updateSampling(3) }) { Text(if (state.samplingIntervalMinutes == 3) "✓ 高精度 · 3 分钟" else "高精度 · 3 分钟") }
+                                    OutlinedButton(enabled = state.samplingIntervalMinutes != 15, onClick = { updateSampling(state.samplingIntervalMinutes, !state.screenOffWakeEnabled) }) { Text("息屏短时采样：${if (state.screenOffWakeEnabled) "开" else "关"}") }
+                                    Text("默认约每 15 分钟测一次。5 分或 3 分更频繁也更耗电，省电模式可能推迟；息屏传感器可能读不到数值。", color = WatchMuted, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+                                }
+                            }
+                            item { WatchGroupTitle("最近采样记录") }
+                            item {
+                                WatchCard {
+                                    if (sampleLog.isEmpty()) Text("暂无自动或远程采样记录", color = WatchMutedDark, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
+                                    sampleLog.forEach { entry -> Text(entry.displayText(), color = WatchMuted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall) }
+                                }
+                            }
+                            item { WatchGroupTitle("备用云端同步") }
+                            item {
+                                WatchCard {
+                                    OutlinedButton(onClick = { expandedCloud = !expandedCloud }) { Text(if (expandedCloud) "收起云同步设置" else "展开云同步设置") }
+                                    if (!expandedCloud) {
+                                        Text("无 GMS 时的备用方案；没有现成云端服务可保持收起。", color = WatchMutedDark, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
+                                    } else {
+                                        Text("只有配对同步不可用且已准备云端服务时才需要设置。两台设备分别保存同一地址和口令，信息只保存在本手表。", color = WatchMuted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
+                                        WatchInput("云端服务 HTTPS 地址", cloudUrl, { cloudUrl = it }, KeyboardType.Uri)
+                                        WatchInput("云端访问口令（至少 32 个字符）", cloudToken, { cloudToken = it }, KeyboardType.Password, true)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Button(onClick = {
+                                                try {
+                                                    CloudSyncClient.configure(this@WearActivity, cloudUrl, cloudToken)
+                                                    cloudToken = ""
+                                                    cloudMessage = "已加密保存在手表；尚未测试连接。"
+                                                } catch (e: Exception) { cloudMessage = e.message ?: "配置无效" }
+                                            }) { Text("保存") }
+                                            OutlinedButton(onClick = {
+                                                syncMessage = "正在同步…"
+                                                SunlightSyncRouter.syncNow(this@WearActivity, SunlightStore.read(this@WearActivity), StateSource.WATCH) { _, message ->
+                                                    state = SunlightStore.read(this@WearActivity)
+                                                    syncMessage = message
+                                                }
+                                            }) { Text("立即同步") }
+                                        }
+                                        Text(cloudMessage, color = WatchMuted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
+                                        if (syncMessage.isNotBlank()) Text(syncMessage, color = WatchMuted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                            }
+                            item { Text("日照时间是稀疏光照采样估算，不是 UV 测量或医学建议。", color = WatchMutedDark, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall) }
                         }
-                        item { Text("日照时间是稀疏光照采样估算，不是 UV 测量或医学建议。", color = Color(0xFF8A9B95), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall) }
                     }
                 }
             }

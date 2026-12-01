@@ -180,10 +180,29 @@ object SunlightStore {
         val now = System.currentTimeMillis()
         val next = transformed.copy(
             updatedAt = now,
-            sunlightAt = if (transformed.sunlightSeconds != old.sunlightSeconds) now else old.sunlightAt.takeIf { it > 0 } ?: old.updatedAt,
-            luxAt = if (transformed.latestLux != old.latestLux) now else old.luxAt.takeIf { it > 0 } ?: old.updatedAt,
-            weatherAt = if (transformed.uvi != old.uvi || transformed.sunrise != old.sunrise || transformed.sunset != old.sunset) now else old.weatherAt.takeIf { it > 0 } ?: old.updatedAt,
-            settingsAt = if (transformed.goalMinutes != old.goalMinutes || transformed.thresholdLux != old.thresholdLux || transformed.samplingIntervalMinutes != old.samplingIntervalMinutes || transformed.screenOffWakeEnabled != old.screenOffWakeEnabled) now else old.settingsAt.takeIf { it > 0 } ?: old.updatedAt
+            sunlightAt = when {
+                transformed.sunlightAt != old.sunlightAt -> transformed.sunlightAt
+                transformed.sunlightSeconds != old.sunlightSeconds -> now
+                else -> old.sunlightAt.takeIf { it > 0 } ?: old.updatedAt
+            },
+            // A valid lux reading always advances luxAt, even when the value itself
+            // is unchanged. Callers may pass an explicit luxAt (as LightSampler does);
+            // otherwise a changed lux value is stamped with now.
+            luxAt = when {
+                transformed.luxAt != old.luxAt -> transformed.luxAt
+                transformed.latestLux != old.latestLux -> now
+                else -> old.luxAt.takeIf { it > 0 } ?: old.updatedAt
+            },
+            weatherAt = when {
+                transformed.weatherAt != old.weatherAt -> transformed.weatherAt
+                transformed.uvi != old.uvi || transformed.sunrise != old.sunrise || transformed.sunset != old.sunset -> now
+                else -> old.weatherAt.takeIf { it > 0 } ?: old.updatedAt
+            },
+            settingsAt = when {
+                transformed.settingsAt != old.settingsAt -> transformed.settingsAt
+                transformed.goalMinutes != old.goalMinutes || transformed.thresholdLux != old.thresholdLux || transformed.samplingIntervalMinutes != old.samplingIntervalMinutes || transformed.screenOffWakeEnabled != old.screenOffWakeEnabled -> now
+                else -> old.settingsAt.takeIf { it > 0 } ?: old.updatedAt
+            }
         )
         persist(p, next)
         saveTodayHistory(p, next)
