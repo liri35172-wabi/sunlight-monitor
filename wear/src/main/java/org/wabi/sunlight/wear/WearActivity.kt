@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -22,18 +23,16 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.work.*
-import androidx.wear.compose.foundation.lazy.AutoCenteringParams
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumnDefaults
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material3.Button
+import androidx.wear.compose.material3.ColorScheme
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.OutlinedButton
@@ -54,6 +53,27 @@ private val WatchCardColor = Color(0xFF1A1A1A)
 private val WatchCardOutline = Color(0xFF2A2A2A)
 private val WatchMuted = Color(0xFFB8C4C0)
 private val WatchMutedDark = Color(0xFF8A9B95)
+
+private val WatchSunColorScheme = ColorScheme(
+    primary = WatchSunOrange,
+    primaryDim = WatchSunOrange,
+    primaryContainer = WatchSunAmber,
+    onPrimary = WatchWhite,
+    onPrimaryContainer = WatchBlack,
+    secondary = WatchSunAmber,
+    secondaryContainer = WatchCardColor,
+    onSecondary = WatchBlack,
+    onSecondaryContainer = WatchWhite,
+    tertiary = WatchSunGreen,
+    background = WatchBlack,
+    onBackground = WatchWhite,
+    surfaceContainer = WatchCardColor,
+    surfaceContainerHigh = WatchCardColor,
+    surfaceContainerLow = WatchCardColor,
+    onSurface = WatchWhite,
+    onSurfaceVariant = WatchMuted,
+    outline = WatchCardOutline
+)
 
 @Composable
 private fun WatchGroupTitle(text: String) {
@@ -131,36 +151,25 @@ class WearActivity : ComponentActivity() {
 
             var showSettings by remember { mutableStateOf(false) }
             var expandedCloud by remember { mutableStateOf(false) }
-            MaterialTheme {
+            BackHandler(enabled = showSettings) { showSettings = false }
+            MaterialTheme(colorScheme = WatchSunColorScheme) {
                 Box(
                     Modifier.fillMaxSize()
                         .background(WatchBlack)
-                        .then(if (showSettings) Modifier.pointerInput(Unit) {
-                            var totalDrag = 0f
-                            detectHorizontalDragGestures(
-                                onHorizontalDrag = { _, dragAmount ->
-                                    totalDrag += dragAmount
-                                    // A clear rightward swipe returns to the minimal home screen.
-                                    if (totalDrag > 80f) showSettings = false
-                                },
-                                onDragEnd = { totalDrag = 0f }
-                            )
-                        } else Modifier)
                 ) {
                     if (!showSettings) {
                         val progress = (state.sunlightSeconds / 60f / state.goalMinutes.coerceAtLeast(1)).coerceIn(0f, 1f)
                         val reached = progress >= 1f
                         Column(
-                            Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 30.dp),
-                            verticalArrangement = Arrangement.SpaceBetween,
+                            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
-                                modifier = Modifier.weight(1f)
+                                verticalArrangement = Arrangement.Top
                             ) {
-                                Box(Modifier.size(112.dp), contentAlignment = Alignment.Center) {
+                                Box(Modifier.size(88.dp), contentAlignment = Alignment.Center) {
                                     Canvas(Modifier.fillMaxSize()) {
                                         val stroke = 7.dp.toPx()
                                         val inset = stroke / 2
@@ -189,6 +198,7 @@ class WearActivity : ComponentActivity() {
                                         delay(1_000L)
                                         val result = try { LightSampler.sampleOnce(this@WearActivity) }
                                         catch (_: Exception) { LightSampleResult(null, null, sensorAvailable = true, timedOut = true) }
+                                        SamplingDebugLog.record(applicationContext, SamplingDebugSource.MANUAL, interactive = true, result)
                                         sampleMessage = when {
                                             !result.sensorAvailable -> "没有光线传感器"
                                             result.lux == null -> "没有有效读数（2.5 秒超时）"
@@ -200,7 +210,6 @@ class WearActivity : ComponentActivity() {
                                 }) { Text(if (isSampling) "检测中…" else "立即检测") }
                                 if (sampleMessage.isNotBlank()) Text(sampleMessage, color = WatchMuted, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
                                 OutlinedButton(onClick = { showSettings = true }) { Text("设置") }
-                                Text("日照时间是采样估算，不是 UV 或医学测量", color = WatchMutedDark, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
                             }
                         }
                     } else {
@@ -208,13 +217,9 @@ class WearActivity : ComponentActivity() {
                             state = listState,
                             flingBehavior = ScalingLazyColumnDefaults.snapFlingBehavior(listState),
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(horizontal = 26.dp, vertical = 28.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            autoCentering = AutoCenteringParams(itemIndex = 0)
+                            contentPadding = PaddingValues(horizontal = 26.dp, vertical = 14.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            item {
-                                OutlinedButton(onClick = { showSettings = false }) { Text("‹ 返回") }
-                            }
                             item { WatchGroupTitle("今日目标") }
                             item {
                                 WatchCard {
@@ -248,7 +253,7 @@ class WearActivity : ComponentActivity() {
                             item { WatchGroupTitle("最近采样记录") }
                             item {
                                 WatchCard {
-                                    if (sampleLog.isEmpty()) Text("暂无自动或远程采样记录", color = WatchMutedDark, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
+                                    if (sampleLog.isEmpty()) Text("暂无采样记录", color = WatchMutedDark, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
                                     sampleLog.forEach { entry -> Text(entry.displayText(), color = WatchMuted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall) }
                                 }
                             }

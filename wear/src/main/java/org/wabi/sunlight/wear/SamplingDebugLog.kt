@@ -8,7 +8,7 @@ import java.util.Date
 import java.util.Locale
 
 internal enum class SamplingDebugSource(val label: String) {
-    AUTOMATIC("自动"), REMOTE("远程")
+    AUTOMATIC("自动"), REMOTE("远程"), MANUAL("手动")
 }
 
 internal data class SamplingDebugEntry(

@@ -48,6 +48,7 @@ import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import kotlinx.coroutines.channels.Channel
 import org.wabi.sunlight.shared.*
+import kotlin.math.roundToInt
 import java.net.URL
 import java.time.LocalDate
 import java.text.SimpleDateFormat
@@ -86,8 +87,8 @@ private fun SunCard(
 }
 
 @Composable
-private fun Metric(label: String, value: String, sub: String? = null) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+private fun Metric(label: String, value: String, sub: String? = null, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = Color(0xFF8A8177))
         Text(value, style = MaterialTheme.typography.titleLarge, color = Color(0xFF2F2721), textAlign = TextAlign.Center, fontSize = 20.sp)
         if (sub != null) Text(sub, style = MaterialTheme.typography.labelSmall, color = Color(0xFF8A8177), textAlign = TextAlign.Center)
@@ -160,6 +161,8 @@ class MainActivity : ComponentActivity() {
                 onPrimary = Color.White,
                 primaryContainer = SunPrimarySoft,
                 secondary = Color(0xFF8A5A2B),
+                secondaryContainer = SunPrimarySoft,
+                onSecondaryContainer = SunPrimary,
                 tertiary = SunGreen,
                 background = SunCanvasColor,
                 surface = Color.White,
@@ -178,9 +181,6 @@ class MainActivity : ComponentActivity() {
                     topBar = {
                         TopAppBar(
                             title = { Text(if (page == 0) "今日户外日照" else "设置", style = MaterialTheme.typography.titleLarge, color = Color(0xFF2F2721)) },
-                            actions = {
-                                if (page == 0) TextButton(onClick = { page = 1 }) { Text("设置") } else TextButton(onClick = { page = 0 }) { Text("返回") }
-                            },
                             colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White.copy(alpha = 0.96f), titleContentColor = Color(0xFF2F2721))
                         )
                     },
@@ -221,12 +221,17 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                     Surface(shape = RoundedCornerShape(999.dp), color = Color(0xFFFFF1DA), modifier = Modifier.fillMaxWidth()) {
+                                        val cloudConfigured = CloudSyncClient.isConfigured(this@MainActivity)
+                                        val luxTime = if (state.luxAt > 0) SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(state.luxAt)) else "—"
+                                        val syncTime = lastSyncAt?.let { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(it)) }
+                                        val capsuleText = if (cloudConfigured && syncTime != null) "手表 ${state.latestLux.toInt()} lx · $luxTime · 同步 $syncTime" else "手表 ${state.latestLux.toInt()} lx · $luxTime"
                                         Text(
-                                            "手表最近光照 ${state.latestLux.toInt()} lx · 更新 ${if (state.luxAt > 0) SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(state.luxAt)) else "暂无"} · 上次同步 ${lastSyncAt?.let { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(it)) } ?: "暂无"}",
+                                            capsuleText,
                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                            style = MaterialTheme.typography.labelLarge,
+                                            style = MaterialTheme.typography.labelMedium,
                                             color = Color(0xFF8A5A2B),
-                                            textAlign = TextAlign.Center
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1
                                         )
                                     }
                                     if (syncMessage.isNotBlank()) Text(syncMessage, style = MaterialTheme.typography.bodySmall, color = Color(0xFF8A8177))
@@ -277,10 +282,10 @@ class MainActivity : ComponentActivity() {
                                         else locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
                                     }) { Text("刷新天气") }
                                 }) {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
-                                        Metric("当前 UV", state.uvi?.let { String.format(Locale.US, "%.1f", it) } ?: "等待定位")
-                                        Metric("日出", state.sunrise ?: "—")
-                                        Metric("日落", state.sunset ?: "—")
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                                        Metric("当前 UV", state.uvi?.let { String.format(Locale.US, "%.1f", it) } ?: "等待定位", modifier = Modifier.weight(1f))
+                                        Metric("日出", state.sunrise ?: "—", modifier = Modifier.weight(1f))
+                                        Metric("日落", state.sunset ?: "—", modifier = Modifier.weight(1f))
                                     }
                                     if (weatherMessage.isNotBlank()) Text(weatherMessage, style = MaterialTheme.typography.bodySmall, color = Color(0xFF8A8177))
                                 }
@@ -295,9 +300,10 @@ class MainActivity : ComponentActivity() {
                                     Text("每日目标  ${goalDraft.toInt()} 分钟", style = MaterialTheme.typography.titleMedium, color = Color(0xFF2F2721))
                                     Slider(
                                         value = goalDraft,
-                                        onValueChange = { goalDraft = it },
+                                        onValueChange = { goalDraft = ((it / 5f).roundToInt() * 5).coerceIn(5, 240).toFloat() },
                                         onValueChangeFinished = {
-                                            val next = SunlightStore.update(this@MainActivity) { it.copy(goalMinutes = goalDraft.toInt().coerceIn(5, 240)) }
+                                            goalDraft = ((goalDraft / 5f).roundToInt() * 5).coerceIn(5, 240).toFloat()
+                                            val next = SunlightStore.update(this@MainActivity) { it.copy(goalMinutes = goalDraft.toInt()) }
                                             saveSettingAndPublish(next)
                                         },
                                         valueRange = 5f..240f,
@@ -307,9 +313,10 @@ class MainActivity : ComponentActivity() {
                                     Text("达标阈值  ${thresholdDraft.toInt()} lx", style = MaterialTheme.typography.titleMedium, color = Color(0xFF2F2721))
                                     Slider(
                                         value = thresholdDraft,
-                                        onValueChange = { thresholdDraft = it },
+                                        onValueChange = { thresholdDraft = ((it / 100f).roundToInt() * 100).coerceIn(300, 20000).toFloat() },
                                         onValueChangeFinished = {
-                                            val next = SunlightStore.update(this@MainActivity) { it.copy(thresholdLux = thresholdDraft.toInt().coerceIn(300, 20000)) }
+                                            thresholdDraft = ((thresholdDraft / 100f).roundToInt() * 100).coerceIn(300, 20000).toFloat()
+                                            val next = SunlightStore.update(this@MainActivity) { it.copy(thresholdLux = thresholdDraft.toInt()) }
                                             saveSettingAndPublish(next)
                                         },
                                         valueRange = 300f..20000f,
