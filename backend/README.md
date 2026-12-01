@@ -24,7 +24,7 @@ The service listens on loopback by default. A local HTTP client can smoke-test t
 - On PUT, `updatedAt` is compared atomically; an older update cannot overwrite a newer one. Equal timestamps accept the most recent PUT.
 - State is limited to the fields encoded by `CloudSyncClient`; invalid dates, negative values, non-finite numbers and oversized bodies are rejected.
 
-The mobile and Wear apps each provide a “无 GMS 云同步” configuration section. Enter the same HTTPS base URL (without `/v1/sunlight/state`) and bearer token on each device; save separately. Their app-private preferences and Android Keystore keys are device-local, so the watch does not read phone storage and the app does not send the token over the Wear Data Layer. The token is AES-GCM encrypted per device and never embedded in the APK or repository. The UI also offers a manual test/sync using the existing PUT-then-GET client flow; no server deployment or real-device sync is implied.
+The mobile and Wear apps each provide a “无 GMS 云同步” configuration section. Enter the same HTTPS base URL (without `/v1/sunlight/state`) and bearer token on each device; save separately. Their app-private preferences and Android Keystore keys are device-local, so the watch does not read phone storage and the app does not send the token over the Wear Data Layer. The token is AES-GCM encrypted per device and never embedded in the APK or repository. The UI also offers manual sync and parses the merged state returned by PUT, without an extra GET; no server deployment or real-device sync is implied.
 
 ## Test
 
