@@ -148,10 +148,14 @@ class MainActivity : ComponentActivity() {
             var watchSampleResult by remember { mutableStateOf("") }
             var weatherMessage by remember { mutableStateOf("") }
             var page by remember { mutableIntStateOf(0) }
+            var prevPage by remember { mutableIntStateOf(0) }
+            val scrollState = rememberScrollState()
+            LaunchedEffect(page) { scrollState.scrollTo(0) }
             var showSheet by remember { mutableStateOf(false) }
             val sheetState = rememberModalBottomSheetState()
-            BackHandler(enabled = page == 2) { page = 0 }
+            BackHandler(enabled = page == 2) { page = prevPage }
             BackHandler(enabled = page == 1) { page = 0 }
+            fun openAbout() { prevPage = page; page = 2 }
             DisposableEffect(Unit) {
                 val prefs = getSharedPreferences("sunlight_state", MODE_PRIVATE)
                 val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
@@ -202,23 +206,25 @@ class MainActivity : ComponentActivity() {
                 Scaffold(
                     containerColor = CanvasColor,
                     bottomBar = {
+                        if (page != 2) {
                         NavigationBar(containerColor = Color.White) {
                             NavigationBarItem(selected = page == 0, onClick = { page = 0 }, icon = { Icon(Icons.Rounded.WbSunny, contentDescription = null) }, label = { Text("概览") })
                             NavigationBarItem(selected = page == 1, onClick = { page = 1 }, icon = { Icon(Icons.Rounded.Settings, contentDescription = null) }, label = { Text("设置") })
                         }
+                        }
                     }
                 ) { innerPadding ->
                     Surface(Modifier.fillMaxSize().padding(innerPadding), color = CanvasColor) {
-                        Column(Modifier.fillMaxSize().padding(horizontal = 18.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Column(Modifier.fillMaxSize().padding(horizontal = 18.dp).verticalScroll(scrollState), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 if (page == 2) {
-                                    IconButton(onClick = { page = 0 }) { Icon(Icons.Rounded.ArrowBack, contentDescription = "返回", tint = Ink) }
+                                    IconButton(onClick = { page = prevPage }) { Icon(Icons.Rounded.ArrowBack, contentDescription = "返回", tint = Ink) }
                                     Text("关于今日日光", style = MaterialTheme.typography.titleLarge, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Ink)
                                 } else {
                                     Text(if (page == 0) "今日日光" else "设置", style = MaterialTheme.typography.titleLarge, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Ink, modifier = Modifier.weight(1f))
                                     if (page == 0) {
                                         IconButton(onClick = { doSync() }) { Icon(Icons.Rounded.Sync, contentDescription = "同步", tint = Ink) }
-                                        IconButton(onClick = { page = 2 }) { Icon(Icons.Rounded.Info, contentDescription = "关于", tint = Ink) }
+                                        IconButton(onClick = { openAbout() }) { Icon(Icons.Rounded.Info, contentDescription = "关于", tint = Ink) }
                                     }
                                 }
                             }
@@ -261,7 +267,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 val vitD = SunlightMath.estimatedVitaminDPercent(state.sunlightSeconds, state.goalMinutes, state.uvi)
                                 SunCard("维生素 D 合成", action = {
-                                    TextButton(onClick = { page = 2 }) { Text("说明 ›", color = Muted) }
+                                    TextButton(onClick = { openAbout() }) { Text("说明 ›", color = Muted) }
                                 }) {
                                     Text("今日估算合成 $vitD% 维生素 D", style = MaterialTheme.typography.titleMedium, color = Ink)
                                     Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(10.dp)).background(Track)) {
@@ -275,10 +281,27 @@ class MainActivity : ComponentActivity() {
                                 val durationRatio = state.sunlightSeconds.toFloat() / (state.goalMinutes.coerceAtLeast(1) * 60f)
                                 val currentUvi = state.uvi
                                 val uvText = currentUvi?.let { String.format(Locale.US, "%.1f", it) } ?: "—"
+                                val riseMin = parseDayMinutes(state.sunrise) ?: (6 * 60)
+                                val setMin = parseDayMinutes(state.sunset) ?: (18 * 60)
+                                val nowLocal = java.time.LocalTime.now()
+                                val nowMin = nowLocal.hour * 60 + nowLocal.minute
                                 val adviceTitle: String
                                 val adviceColor: Color
                                 val adviceBody: String
                                 when {
+                                    nowMin < riseMin -> {
+                                        adviceTitle = "等待日出"; adviceColor = Ink
+                                        adviceBody = "太阳尚未升起，预计 ${state.sunrise ?: "06:00"} 日出。"
+                                    }
+                                    nowMin >= setMin -> {
+                                        if (durationRatio >= 1f) {
+                                            adviceTitle = "今日日光已达标"; adviceColor = Leaf
+                                            adviceBody = "今天已获取充足户外光线，晚上好好休息吧。"
+                                        } else {
+                                            adviceTitle = "今日日光已结束"; adviceColor = Muted
+                                            adviceBody = "太阳已落山，明天白天记得多去户外走走。"
+                                        }
+                                    }
                                     durationRatio >= 2f || vitD >= 150 -> {
                                         adviceTitle = "别晒过头"; adviceColor = WarnOrange
                                         adviceBody = "今日日照已远超目标，继续户外请注意遮阳防晒。"
@@ -318,6 +341,7 @@ class MainActivity : ComponentActivity() {
                                 }) {
                                     SunTrend(range, SunlightStore.history(this@MainActivity, range), state.goalMinutes.toFloat())
                                 }
+                                Spacer(Modifier.height(12.dp))
                             } else if (page == 1) {
                                 SunCard("目标与阈值") {
                                     Text("每日目标  ${goalDraft.toInt()} 分钟", style = MaterialTheme.typography.titleMedium, color = Ink)
@@ -388,12 +412,13 @@ class MainActivity : ComponentActivity() {
                                         Text(cloudMessage, style = MaterialTheme.typography.bodySmall, color = Muted)
                                     }
                                 }
-                                Surface(shape = RoundedCornerShape(20.dp), color = Color.White, modifier = Modifier.fillMaxWidth().clickable { page = 2 }) {
+                                Surface(shape = RoundedCornerShape(20.dp), color = Color.White, modifier = Modifier.fillMaxWidth().clickable { openAbout() }) {
                                     Text("关于今日日光 ›", modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp), style = MaterialTheme.typography.titleSmall, color = Ink)
                                 }
                                 Spacer(Modifier.height(8.dp))
                             } else {
                                 AboutContent()
+                                Spacer(Modifier.height(12.dp))
                             }
                         }
                     }
