@@ -237,8 +237,11 @@ class MainActivity : ComponentActivity() {
                             }
 
                             if (page == 0) {
-                                val progress = (state.sunlightSeconds / 60f / state.goalMinutes.coerceAtLeast(1)).coerceIn(0f, 1f)
-                                val reached = state.sunlightSeconds >= state.goalMinutes * 60L
+                                val effectiveMin = state.effectiveDaylightSeconds / 60
+                                val brightMin = state.brightSeconds / 60
+                                val effectivePercent = EffectiveDaylight.effectiveDaylightPercent(state.effectiveDaylightSeconds, state.goalMinutes)
+                                val progress = (state.effectiveDaylightSeconds / 60f / state.goalMinutes.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                val reached = state.effectiveDaylightSeconds >= state.goalMinutes * 60L
                                 Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
                                     Box(Modifier.size(196.dp), contentAlignment = Alignment.Center) {
                                         Canvas(Modifier.fillMaxSize()) {
@@ -256,10 +259,11 @@ class MainActivity : ComponentActivity() {
                                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                             Icon(Icons.Rounded.WbSunny, contentDescription = null, tint = SunAccent, modifier = Modifier.size(20.dp))
                                             Row(verticalAlignment = Alignment.Bottom) {
-                                                Text("${state.sunlightSeconds / 60}", style = MaterialTheme.typography.headlineLarge, color = Ink, fontSize = 36.sp, fontWeight = FontWeight.ExtraBold)
+                                                Text("$effectiveMin", style = MaterialTheme.typography.headlineLarge, color = Ink, fontSize = 36.sp, fontWeight = FontWeight.ExtraBold)
                                                 Text(" 分钟", style = MaterialTheme.typography.titleMedium, color = Ink, fontWeight = FontWeight.Medium, modifier = Modifier.padding(bottom = 6.dp))
                                             }
-                                            Text("目标 ${state.goalMinutes} 分钟", style = MaterialTheme.typography.bodySmall, fontSize = 12.sp, color = Muted)
+                                            Text("目标 ${state.goalMinutes} 分钟 · ${state.modeLabel}", style = MaterialTheme.typography.bodySmall, fontSize = 12.sp, color = Muted)
+                                            Text(if (effectivePercent >= 100) "今日目标进度 100%" else "今日目标进度 $effectivePercent%", style = MaterialTheme.typography.labelSmall, fontSize = 11.sp, color = if (reached) Leaf else Muted)
                                         }
                                     }
                                 }
@@ -272,21 +276,10 @@ class MainActivity : ComponentActivity() {
                                         textAlign = TextAlign.Center
                                     )
                                 }
-                                val attainment = SunlightMath.weightedAttainmentPercent(state.sunlightSeconds, state.goalMinutes, state.uvi)
-                                Surface(shape = RoundedCornerShape(20.dp), color = Color.White, modifier = Modifier.fillMaxWidth()) {
-                                    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Text("加权达成度", style = MaterialTheme.typography.labelSmall, color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                            Text(if (attainment >= 100) "已达标 · 100%" else "$attainment%", style = MaterialTheme.typography.titleMedium, color = if (attainment >= 100) Leaf else Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                                        }
-                                        Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(6.dp)).background(Track)) {
-                                            Box(Modifier.fillMaxWidth((attainment / 100f).coerceIn(0f, 1f)).height(6.dp).clip(RoundedCornerShape(6.dp)).background(if (attainment >= 100) Leaf else SunAccent))
-                                        }
-                                        Text("按紫外线强度加权的日光达成度，非维生素D剂量。", style = MaterialTheme.typography.labelSmall, color = Muted, fontSize = 12.sp, lineHeight = 15.sp)
-                                    }
-                                }
-                                val durationRatio = state.sunlightSeconds.toFloat() / (state.goalMinutes.coerceAtLeast(1) * 60f)
-                                val currentUvi = state.uvi
+                                Text("≥1000 lux 强光 $brightMin 分钟 · 250–999 lux 部分计 0.5（待标定）", style = MaterialTheme.typography.labelSmall, color = Muted, fontSize = 11.sp, lineHeight = 14.sp)
+                                val durationRatio = state.effectiveDaylightSeconds.toFloat() / (state.goalMinutes.coerceAtLeast(1) * 60f)
+                                val weatherIsFreshNow = ForecastUvPolicy.isWeatherFresh(state.weatherAt, System.currentTimeMillis())
+                                val currentUvi = if (weatherIsFreshNow) state.uvi else null
                                 val uvText = currentUvi?.let { String.format(Locale.US, "%.1f", it) } ?: "—"
                                 val riseMin = parseDayMinutes(state.sunrise) ?: (6 * 60)
                                 val setMin = parseDayMinutes(state.sunset) ?: (18 * 60)
@@ -311,23 +304,23 @@ class MainActivity : ComponentActivity() {
                                     }
                                     durationRatio >= 2f -> {
                                         adviceTitle = "别晒过头"; adviceColor = WarnOrange
-                                        adviceBody = "今日日照已远超目标，继续户外请注意遮阳防晒。"
+                                        adviceBody = "今日有效日光已远超目标，继续户外请注意遮阳防晒。"
                                     }
                                     (currentUvi ?: 0.0) >= 6.0 -> {
-                                        adviceTitle = "防晒警示时刻"; adviceColor = WarnRed
-                                        adviceBody = "当前紫外线较强（UV $uvText），外出请做好防晒，避免正午暴晒。"
+                                        adviceTitle = "预报UV偏高"; adviceColor = WarnRed
+                                        adviceBody = "预报UV偏高（预报值 $uvText），外出请做好防晒，避免正午暴晒。"
                                     }
                                     durationRatio >= 1f -> {
                                         adviceTitle = "今日目标已达成"; adviceColor = Leaf
-                                        adviceBody = "已获取充足户外光线，后续外出按需防晒即可。"
+                                        adviceBody = "有效日光分钟已达目标，后续外出按需防晒即可。"
                                     }
                                     else -> {
                                         adviceTitle = "适合户外采光"; adviceColor = Ink
                                         adviceBody = when {
-                                            currentUvi == null -> "今天适合户外活动，记得按需补充水分。"
-                                            currentUvi < 3.0 -> "紫外线较低，适合户外活动。"
-                                            currentUvi < 6.0 -> "紫外线中等，长时间户外建议适当遮阳。"
-                                            else -> "紫外线偏高，外出请做好防晒。"
+                                            currentUvi == null -> if (!weatherIsFreshNow && state.weatherAt > 0L) "天气预报已过期（超过6小时），刷新后查看预报UV；今天适合户外活动，记得按需补充水分。" else "今天适合户外活动，记得按需补充水分。"
+                                            currentUvi < 3.0 -> "预报UV较低（预报），适合户外活动。"
+                                            currentUvi < 6.0 -> "预报UV中等（预报），长时间户外建议适当遮阳。"
+                                            else -> "预报UV偏高（预报），外出请做好防晒。"
                                         }
                                     }
                                 }
@@ -349,7 +342,7 @@ class MainActivity : ComponentActivity() {
                                     Box(Modifier.fillMaxWidth().height(1.dp).background(Track))
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text("当前 UV", style = MaterialTheme.typography.labelSmall, color = Muted, fontSize = 11.sp)
+                                            Text("预报UV", style = MaterialTheme.typography.labelSmall, color = Muted, fontSize = 11.sp)
                                             Text(uvText, style = MaterialTheme.typography.titleSmall, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                                         }
                                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -363,7 +356,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            if (weatherUpdatedLabel != null) "$weatherUpdatedLabel 更新 · Open-Meteo 小时预报 · $weatherFreshText" else "暂无天气数据",
+                                            if (weatherUpdatedLabel != null) "预报 $weatherUpdatedLabel 更新 · Open-Meteo 小时预报 · $weatherFreshText" else "暂无天气数据",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (weatherIsStale) WarnOrange else Muted,
                                             fontSize = 11.sp,
@@ -406,9 +399,33 @@ class MainActivity : ComponentActivity() {
                                 Spacer(Modifier.height(12.dp))
                             } else if (page == 1) {
                                 SectionLabel("日照目标")
-                                SunCard("目标与阈值") {
+                                SunCard("模式与目标") {
+                                    Text("目标模式（产品预设，可切换）", style = MaterialTheme.typography.titleMedium, color = Ink, fontSize = 15.sp)
+                                    Row(
+                                        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Track),
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        DaylightMode.values().forEach { mode ->
+                                            val isSelected = state.mode == mode
+                                            Box(
+                                                Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(if (isSelected) Color.White else Color.Transparent)
+                                                    .clickable {
+                                                        val next = SunlightStore.update(this@MainActivity) { it.copy(daylightMode = mode.stored, goalMinutes = DaylightMode.preset(mode)) }
+                                                        saveSettingAndPublish(next)
+                                                    }.padding(horizontal = 8.dp, vertical = 12.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                    Text(mode.label, style = MaterialTheme.typography.labelLarge, color = if (isSelected) Ink else Muted, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal, fontSize = 14.sp, textAlign = TextAlign.Center)
+                                                    Text("${mode.presetGoalMinutes} 分钟", style = MaterialTheme.typography.labelSmall, color = if (isSelected) Muted else Muted, fontSize = 11.sp, textAlign = TextAlign.Center)
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Text("成人默认45分钟、儿童默认100分钟是产品预设（非科学阈值）；切换模式会把目标设为该预设，之后可自由用滑杆覆盖（模式保持，数值为自定义）。当前：${state.modeLabel} · ${state.goalMinutes} 分钟", style = MaterialTheme.typography.labelSmall, color = Muted, fontSize = 12.sp, lineHeight = 16.sp)
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Text("每日目标", style = MaterialTheme.typography.titleMedium, color = Ink, fontSize = 15.sp)
+                                        Text("每日目标（可自定义覆盖）", style = MaterialTheme.typography.titleMedium, color = Ink, fontSize = 15.sp)
                                         Text("${goalDraft.toInt()} 分钟", style = MaterialTheme.typography.titleMedium, color = Ink, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                                     }
                                     Slider(
@@ -444,8 +461,8 @@ class MainActivity : ComponentActivity() {
                                 SunCard("防晒提醒") {
                                     Row(Modifier.fillMaxWidth().heightIn(56.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text("高紫外线防晒提醒", style = MaterialTheme.typography.titleSmall, color = Ink, fontSize = 15.sp)
-                                            Text("UV 偏高时每天最多提醒一次", style = MaterialTheme.typography.labelSmall, color = Muted, fontSize = 12.sp)
+                                            Text("预报UV防晒提醒", style = MaterialTheme.typography.titleSmall, color = Ink, fontSize = 15.sp)
+                                            Text("预报UV偏高时每天最多提醒一次（预报口吻）", style = MaterialTheme.typography.labelSmall, color = Muted, fontSize = 12.sp)
                                         }
                                         Switch(
                                             checked = state.uvReminderEnabled,
@@ -648,28 +665,28 @@ class WeatherWorker(c: android.content.Context, p: WorkerParameters) : Coroutine
             maybeNotifyUv(context, state)
         }
 
+        /** Single daily forecast-UV trigger (mobile-owned; watch does not trigger). 预报UV wording, 6h-expiry suppression. */
         fun maybeNotifyUv(context: android.content.Context, state: SunState) {
-            if (!state.uvReminderEnabled) return
+            val nowMillis = System.currentTimeMillis()
+            val rise = parseDayMinutes(state.sunrise)
+            val set = parseDayMinutes(state.sunset)
+            val nowLocal = java.time.LocalTime.now()
+            val nowMin = nowLocal.hour * 60 + nowLocal.minute
+            if (!ForecastUvPolicy.shouldTrigger(state.uvi, state.uvReminderEnabled, state.weatherAt, nowMillis, nowMin, rise, set)) return
             val uvi = state.uvi ?: return
-            if (uvi < 6.0) return
-            val rise = parseDayMinutes(state.sunrise) ?: return
-            val set = parseDayMinutes(state.sunset) ?: return
-            val nowMin = java.time.LocalTime.now().hour * 60 + java.time.LocalTime.now().minute
-            if (nowMin < rise || nowMin >= set) return
             val prefs = context.getSharedPreferences("sunlight_state", android.content.Context.MODE_PRIVATE)
             val today = java.time.LocalDate.now().toString()
-            if (prefs.getString("notified_uv_day", null) == today) return
-            val lvl = uvLevel(uvi)
+            if (prefs.getString("notified_forecast_uv_day", null) == today) return
             val nm = context.getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-            if (android.os.Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(android.app.NotificationChannel("sunlight_uv", "防晒提醒", android.app.NotificationManager.IMPORTANCE_DEFAULT))
-            val title = "紫外线偏高（UV ${String.format(java.util.Locale.US, "%.1f", uvi)}），出门记得防晒"
+            if (android.os.Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(android.app.NotificationChannel("sunlight_uv", "预报UV防晒提醒", android.app.NotificationManager.IMPORTANCE_DEFAULT))
+            val title = ForecastUvPolicy.forecastTitle(uvi, state.weatherAt)
             nm.notify(21, androidx.core.app.NotificationCompat.Builder(context, "sunlight_uv")
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentTitle(title)
-                .setContentText(lvl.text)
+                .setContentText("预报（非实测UV）：出门建议涂防晒、戴帽或墨镜")
                 .setAutoCancel(true)
                 .build())
-            prefs.edit().putString("notified_uv_day", today).apply()
+            prefs.edit().putString("notified_forecast_uv_day", today).apply()
         }
     }
 }
@@ -687,11 +704,11 @@ private fun parseDayMinutes(value: String?): Int? {
 private data class UvLevel(val text: String, val bg: Color, val fg: Color)
 
 private fun uvLevel(uvi: Double?): UvLevel = when {
-    uvi == null -> UvLevel("暂无 UV 数据，点击刷新天气获取", Color(0xFFF0EEE9), Color(0xFF6F655B))
-    uvi < 3.0 -> UvLevel("UV 较低 · 适合户外活动", Color(0xFFE3F2E6), Color(0xFF2E7D4F))
-    uvi < 6.0 -> UvLevel("UV 中等 · 长时间户外建议适当遮阳", Color(0xFFFEF3C7), Color(0xFF92400E))
-    uvi < 8.0 -> UvLevel("UV 偏高 · 出门建议涂防晒、戴帽或墨镜", Color(0xFFFFE3C2), Color(0xFF9A3412))
-    else -> UvLevel("UV 很强 · 出门务必防晒，尽量避开正午暴晒", Color(0xFFFFDADA), Color(0xFF991B1B))
+    uvi == null -> UvLevel("暂无预报UV数据，点击刷新天气获取", Color(0xFFF0EEE9), Color(0xFF6F655B))
+    uvi < 3.0 -> UvLevel("预报UV较低 · 适合户外活动", Color(0xFFE3F2E6), Color(0xFF2E7D4F))
+    uvi < 6.0 -> UvLevel("预报UV中等 · 长时间户外建议适当遮阳", Color(0xFFFEF3C7), Color(0xFF92400E))
+    uvi < 8.0 -> UvLevel("预报UV偏高 · 出门建议涂防晒、戴帽或墨镜", Color(0xFFFFE3C2), Color(0xFF9A3412))
+    else -> UvLevel("预报UV很高 · 出门务必防晒，尽量避开正午暴晒", Color(0xFFFFDADA), Color(0xFF991B1B))
 }
 
 @Composable
@@ -717,10 +734,11 @@ private fun AboutContent() {
                 }
             }
             AboutSection("为什么关注每日日光", "自然光帮助调节昼夜节律、情绪与精力，规律的白天光线有助于作息更稳定。", listOf("规律接触白天光线，作息更稳定", "提升白天精神状态", "为户外活动提供时段参考"))
-            AboutSection("手表如何估算日照", "手表用腕部光线传感器估算户外明亮时段，并按紫外线强度分档加权，得到相对的日光达成度。", listOf("光照强度超过阈值才计入累计", "离腕时不计入", "紫外线越高，相对权重越高，最高 1.5 倍"))
-            AboutSection("日光与防晒的平衡", "在补充光线的同时注意防晒，避免晒伤。", listOf("紫外线偏高时做好防晒", "尽量避开正午暴晒", "帽子、墨镜、防晒霜一起用"))
-            AboutSection("加权达成度的口径", "加权达成度是相对指数，不是维生素 D 剂量。紫外线指数 UVI 是红斑效应加权辐照度指标（CIE 209），与维生素 D 合成的谱段权重不同；0.5–1.5 的紫外线分档为保留的产品近似，不为科学验证的维生素 D 模型。100% 只表示加权已到达目标，不等于每日需要量或已晒满目标时长，超过 100% 只显示已达标。合成会随剂量上升出现平台，但个体差异很大，没有统一饱和点；高紫外线不再在分档外额外加权，是避免高估的产品取舍，不是科学阈值。", listOf("未计入暴露面积、衣物、玻璃、防晒与肤色", "存在个体差异，不能当成每日需要量", "参考：CIE 209、JBMR Plus 综述与 PNAS 修正谱段研究"))
-            AboutSection("估算边界与注意事项", "日照分钟与加权达成度均为估算值，仅供参考，非医学建议。", listOf("衣袖遮挡会偏低", "室内强灯不等于日光", "隔玻璃基本无紫外线", "系统省电可能延迟采样"))
+            AboutSection("这款应用实际测到什么", "手表只测到三样：腕部环境光照度（近似可见光 lux）、时间、位置算出的日出日落。紫外线、皮肤剂量、眼部照度都不在手表传感器里。天气里的紫外线指数是预报（Open-Meteo 逐小时预报，每6小时刷新），不是手腕测到的。", listOf("测到的：腕部照度分档累积（实测）", "预报的：UVI、日出日落（天气预报背景）", "不进累积：预报UV永远不参与有效分钟计算"))
+            AboutSection("有效日光分钟的公式", "有效分钟 = 每次采样按照度分档加权、且不超过采样间隔的累积：小于250 lux记0，250–999 lux记一半（0.5），≥1000 lux记全额。单次最多记一个采样间隔（且≤900秒）。≥1000 lux的分钟另存为强光分钟作为实测事实。", listOf("0.5是产品占位值（待Galaxy Watch 7字段标定），不是科学阈值", "250/1000是数量级对齐（昼夜节律/近视研究量级），不是已验证生物学分界", "同样照度下，预报UV不同得分相同（无UV乘数）"))
+            AboutSection("双模式目标（产品预设，非科学阈值）", "成人模式默认45分钟（月夜节律，30–60区间），儿童模式默认100分钟（近视防控，80–120区间）。切换模式会把目标设为该预设，之后可用滑杆覆盖（模式保持，数值为自定义）。100%只表示有效分钟到达预设目标，不等于健康需要量。", listOf("成人默认45分钟 · 儿童默认100分钟", "切换即设预设，可再手动改", "经确认后我会继续把有效分钟换成主指标"))
+            AboutSection("预报UV与防晒", "预报UV偏高可每天提醒一次（预报口吻，标注更新时间），天气超过6小时过期则不提醒。提醒不是实测值：云层会让实际UV远低于预报。每日提醒收敛为手机统一触发一次，手表不再重复触发。", listOf("满6小时自动降级：过期不报具体数字", "预报只用于防晒预期，不用于累积计算", "出门请涂防晒、戴帽、戴墨镜"))
+            AboutSection("估算边界与注意事项", "有效分钟是点采样估算，仅供参考，非医学建议。", listOf("衣袖遮挡会偏低，室内近窗可能误记", "15分钟采样会漏掉短晒；单次最多记一个间隔", "系统省电/Doze可能延迟采样", "来源：CIE 209（UVI定义）、Brown et al. 2022、Open-Meteo文档"))
         }
     }
 }

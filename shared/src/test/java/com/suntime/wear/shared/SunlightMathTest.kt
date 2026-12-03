@@ -171,6 +171,70 @@ class SunlightMathTest {
         assertEquals(0, EffectiveDaylight.effectiveDaylightPercent(0, 0))
     }
 
+    @Test fun daylightModePresetsAndDefaults() {
+        assertEquals(45, DaylightMode.ADULT.presetGoalMinutes)
+        assertEquals(100, DaylightMode.CHILD.presetGoalMinutes)
+        assertEquals(45, DaylightMode.preset(DaylightMode.ADULT))
+        assertEquals(100, DaylightMode.preset(DaylightMode.CHILD))
+        assertEquals(DaylightMode.ADULT, DaylightMode.fromStored(null))
+        assertEquals(DaylightMode.ADULT, DaylightMode.fromStored("unknown"))
+        assertEquals(DaylightMode.CHILD, DaylightMode.fromStored("CHILD"))
+        assertEquals(DaylightMode.ADULT, DaylightMode.fromStored("adult"))
+        // fresh default state
+        assertEquals(45, SunState().goalMinutes)
+        assertEquals(DaylightMode.ADULT, SunState().mode)
+        assertEquals("成人模式", SunState().modeLabel)
+    }
+
+    @Test fun daylightModeMigratesOldGoalAsAdultCustom() {
+        // old state: goal 30, no mode field -> constructor default ADULT, goal preserved
+        val old = SunState(day="2026-12-01", goalMinutes=30, updatedAt=100, settingsAt=100)
+        assertEquals(DaylightMode.ADULT, old.mode)
+        assertEquals(30, old.goalMinutes)
+        // mode travels with settingsAt like goal
+        val newer = SunState(day="2026-12-01", goalMinutes=100, daylightMode="CHILD", updatedAt=300, settingsAt=250)
+        val merged = mergeSunStates(old, newer, StateSource.MOBILE)
+        assertEquals("CHILD", merged.daylightMode)
+        assertEquals(100, merged.goalMinutes)
+        val stale = mergeSunStates(merged, old.copy(updatedAt=400, settingsAt=150), StateSource.WATCH)
+        assertEquals("CHILD", stale.daylightMode)
+        assertEquals(100, stale.goalMinutes)
+    }
+
+    @Test fun effectivePercentUsesModeTarget() {
+        // adult 45 vs child 100: same effective seconds, different percent against their presets
+        assertEquals(44, EffectiveDaylight.effectiveDaylightPercent(1200, DaylightMode.ADULT.presetGoalMinutes)) // 1200/(45*60)=44.4 -> 44
+        assertEquals(20, EffectiveDaylight.effectiveDaylightPercent(1200, DaylightMode.CHILD.presetGoalMinutes)) // 1200/(100*60)=20
+        val adult = SunState(goalMinutes=45, effectiveDaylightSeconds=2700)
+        assertEquals(100, adult.effectivePercent)
+        assertEquals(45, adult.effectiveMinutes)
+        val child = SunState(goalMinutes=100, effectiveDaylightSeconds=2700, daylightMode="CHILD")
+        assertEquals(45, child.effectivePercent)
+        assertEquals("儿童模式", child.modeLabel)
+        // slider override after mode switch: value can differ from preset, mode stays
+        val custom = child.copy(goalMinutes=80)
+        assertEquals(56, custom.effectivePercent) // 2700/(80*60)=56.25 -> 56
+    }
+
+    @Test fun forecastUvSingleTriggerAndWeatherExpiry() {
+        val now = 1_700_000_000_000L
+        val fresh = now - 60_000L
+        val stale = now - (ForecastUvPolicy.WEATHER_MAX_AGE_MS + 1)
+        assertEquals(true, ForecastUvPolicy.isWeatherFresh(fresh, now))
+        assertEquals(false, ForecastUvPolicy.isWeatherFresh(stale, now))
+        assertEquals(false, ForecastUvPolicy.isWeatherFresh(0, now))
+        assertEquals(true, ForecastUvPolicy.shouldTrigger(7.0, true, fresh, now, 600, 360, 1080))
+        assertEquals(false, ForecastUvPolicy.shouldTrigger(7.0, true, stale, now, 600, 360, 1080)) // expired suppresses
+        assertEquals(false, ForecastUvPolicy.shouldTrigger(7.0, false, fresh, now, 600, 360, 1080)) // switch off
+        assertEquals(false, ForecastUvPolicy.shouldTrigger(5.0, true, fresh, now, 600, 360, 1080)) // below threshold
+        assertEquals(false, ForecastUvPolicy.shouldTrigger(null, true, fresh, now, 600, 360, 1080))
+        assertEquals(false, ForecastUvPolicy.shouldTrigger(7.0, true, fresh, now, 200, 360, 1080)) // before sunrise
+        assertEquals(false, ForecastUvPolicy.shouldTrigger(7.0, true, fresh, now, 1100, 360, 1080)) // after sunset
+        val title = ForecastUvPolicy.forecastTitle(7.3, fresh)
+        assertEquals(true, title.contains("预报UV"))
+        assertEquals(true, title.contains("7.3"))
+    }
+
     @Test fun effectiveDaylightMergeIsMonotonicAndDayScoped() {
         val local = SunState(day="2026-12-01", effectiveDaylightSeconds=900, brightSeconds=600, effectiveAt=200, updatedAt=200)
         val incoming = SunState(day="2026-12-01", effectiveDaylightSeconds=300, brightSeconds=900, effectiveAt=300, updatedAt=300)

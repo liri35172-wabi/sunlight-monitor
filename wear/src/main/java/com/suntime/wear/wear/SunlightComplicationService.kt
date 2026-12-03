@@ -15,10 +15,10 @@ import com.suntime.wear.shared.SunlightStore
 class SunlightComplicationService : ComplicationDataSourceService() {
     override fun onComplicationRequest(request: ComplicationRequest, listener: ComplicationRequestListener) {
         val state = SunlightStore.read(this)
-        val minutes = state.sunlightSeconds / 60
+        val minutes = state.effectiveDaylightSeconds / 60
         val goal = state.goalMinutes.coerceAtLeast(1)
         val summary = "$minutes/${state.goalMinutes}m"
-        val description = text("今日有效日照估算：$minutes 分钟，共 ${state.goalMinutes} 分钟目标")
+        val description = text("今日有效日光 $minutes 分钟，共 ${state.goalMinutes} 分钟目标 · ${state.modeLabel}")
         val tap = PendingIntent.getActivity(
             this, 0, Intent(this, WearActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -40,12 +40,12 @@ class SunlightComplicationService : ComplicationDataSourceService() {
 
     override fun getPreviewData(type: androidx.wear.watchface.complications.data.ComplicationType): ComplicationData? {
         val state = SunlightStore.read(this)
-        val value = "${state.sunlightSeconds / 60}/${state.goalMinutes}m"
-        val description = text("今日有效日照估算")
+        val value = "${state.effectiveDaylightSeconds / 60}/${state.goalMinutes}m"
+        val description = text("今日有效日光估算")
         return when (type) {
             androidx.wear.watchface.complications.data.ComplicationType.SHORT_TEXT -> ShortTextComplicationData.Builder(text(value), description).setTitle(text("日照")).build()
             androidx.wear.watchface.complications.data.ComplicationType.RANGED_VALUE -> RangedValueComplicationData.Builder(
-                (state.sunlightSeconds / 60f).coerceAtMost(state.goalMinutes.coerceAtLeast(1).toFloat()), 0f,
+                (state.effectiveDaylightSeconds / 60f).coerceAtMost(state.goalMinutes.coerceAtLeast(1).toFloat()), 0f,
                 state.goalMinutes.coerceAtLeast(1).toFloat(), description
             ).setText(text(value)).setTitle(text("日照")).build()
             else -> null

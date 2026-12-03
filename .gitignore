@@ -14,3 +14,5 @@ backend/*.db
 *.key
 keystore.properties
 local.signing.properties
+all_code.txt
+sunlight-monitor-source.zip

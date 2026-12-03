@@ -16,6 +16,7 @@ STATE = {
     "sunlightAt": 80, "luxAt": 90, "weatherAt": 95, "settingsAt": 70,
     "samplingIntervalMinutes": 15, "screenOffWakeEnabled": False, "uvReminderEnabled": True,
     "samplingLogs": [{"timestamp": 90, "source": "自动", "interactive": True, "lux": 2050.5, "timedOut": False, "sensorAvailable": True}],
+    "effectiveDaylightSeconds": 0, "brightSeconds": 0, "effectiveAt": 100, "daylightMode": "ADULT",
 }
 
 

@@ -33,6 +33,7 @@ object SunlightMath {
         return currentSeconds.coerceAtLeast(0) + credited
     }
 
+    @Deprecated("Use EffectiveDaylight.effectiveDaylightPercent; kept only for backward-compatible reads of old states.")
     /**
      * Neutral relative daylight attainment: daylight minutes weighted by UV tier (0.5-1.5)
      * divided by the daily target, capped at 100% for display.
@@ -103,6 +104,60 @@ object EffectiveDaylight {
     fun effectiveDaylightPercent(effectiveSeconds: Long, goalMinutes: Int): Int {
         val base = effectiveSeconds.coerceAtLeast(0L).toFloat() / (goalMinutes.coerceAtLeast(1) * 60f)
         return (base * 100f).roundToInt().coerceIn(0, 100)
+    }
+
+    fun effectiveMinutes(effectiveSeconds: Long): Int = (effectiveSeconds.coerceAtLeast(0L) / 60L).toInt()
+    fun brightMinutes(brightSeconds: Long): Int = (brightSeconds.coerceAtLeast(0L) / 60L).toInt()
+}
+
+/**
+ * O1 locked: dual mode, switchable. Presets are explicit PRODUCT CHOICES, not science.
+ * - ADULT circadian (default): 45 effective minutes (within the 30-60 range discussed).
+ * - CHILD myopia-prevention: 100 effective minutes (within the 80-120 range discussed).
+ * Changing mode sets goalMinutes to that preset; afterwards the slider can override freely
+ * (mode stays, value is custom). Old states without the field load as ADULT with their
+ * stored goalMinutes preserved.
+ */
+enum class DaylightMode(val stored: String, val presetGoalMinutes: Int, val label: String) {
+    ADULT("ADULT", 45, "成人模式"),
+    CHILD("CHILD", 100, "儿童模式");
+
+    companion object {
+        fun fromStored(value: String?): DaylightMode =
+            values().firstOrNull { it.stored.equals(value, ignoreCase = true) } ?: ADULT
+        fun preset(mode: DaylightMode): Int = mode.presetGoalMinutes
+    }
+}
+
+/**
+ * O2 locked: forecast UV reminder retained but downgraded.
+ * - At most one daily trigger, title/body must say 预报UV, never present as measured dose.
+ * - Weather-expiry degradation: weather older than 6h is stale; suppress trigger + show warning.
+ * Pure helpers so unit tests can pin the single-trigger/expiry logic; call sites add day dedup.
+ */
+object ForecastUvPolicy {
+    const val WEATHER_MAX_AGE_MS: Long = 6L * 60L * 60L * 1000L
+    const val TRIGGER_UV_THRESHOLD = 6.0
+
+    fun isWeatherFresh(weatherAt: Long, nowMillis: Long): Boolean =
+        weatherAt > 0L && (nowMillis - weatherAt) in 0..WEATHER_MAX_AGE_MS
+
+    fun shouldTrigger(uvi: Double?, uvReminderEnabled: Boolean, weatherAt: Long, nowMillis: Long, minutesOfDay: Int?, sunriseMinutes: Int?, sunsetMinutes: Int?): Boolean {
+        if (!uvReminderEnabled) return false
+        val u = uvi ?: return false
+        if (u < TRIGGER_UV_THRESHOLD) return false
+        if (!isWeatherFresh(weatherAt, nowMillis)) return false
+        if (minutesOfDay != null && sunriseMinutes != null && sunsetMinutes != null) {
+            if (minutesOfDay < sunriseMinutes || minutesOfDay >= sunsetMinutes) return false
+        }
+        return true
+    }
+
+    /** Forecast wording with update time; never a measured-dose claim. */
+    fun forecastTitle(uvi: Double, weatherAt: Long): String {
+        val time = java.time.Instant.ofEpochMilli(weatherAt).atZone(java.time.ZoneId.systemDefault())
+        val hhmm = String.format(java.util.Locale.US, "%02d:%02d", time.hour, time.minute)
+        return "预报UV偏高（${String.format(java.util.Locale.US, "%.1f", uvi)}，$hhmm 更新），出门记得防晒"
     }
 }
 
@@ -190,7 +245,7 @@ fun deduplicateHistory(entries: List<Pair<String, Long>>): List<Pair<String, Lon
 data class SunState(
     val day: String = LocalDate.now().toString(),
     val sunlightSeconds: Long = 0,
-    val goalMinutes: Int = 30,
+    val goalMinutes: Int = 45,
     val thresholdLux: Int = 1800,
     val latestLux: Float = 0f,
     val uvi: Double? = null,
@@ -210,8 +265,16 @@ data class SunState(
     /** Phase 0 honest metric (measured wrist lux only, no UVI). Additive; old fields untouched. */
     val effectiveDaylightSeconds: Long = 0,
     val brightSeconds: Long = 0,
-    val effectiveAt: Long = 0L
-)
+    val effectiveAt: Long = 0L,
+    /** O1 dual mode; stored as ADULT/CHILD, defaults to ADULT. Mode travels with settingsAt. */
+    val daylightMode: String = DaylightMode.ADULT.stored
+) {
+    val mode: DaylightMode get() = DaylightMode.fromStored(daylightMode)
+    val modeLabel: String get() = mode.label
+    val effectiveMinutes: Int get() = EffectiveDaylight.effectiveMinutes(effectiveDaylightSeconds)
+    val brightMinutes: Int get() = EffectiveDaylight.brightMinutes(brightSeconds)
+    val effectivePercent: Int get() = EffectiveDaylight.effectiveDaylightPercent(effectiveDaylightSeconds, goalMinutes)
+}
 
 /**
  * Conflict policy: same-day accumulated sunlight is monotonic (max); settings/weather/light
@@ -253,6 +316,7 @@ fun mergeSunStates(local: SunState, incoming: SunState, source: StateSource): Su
             sunlightAt = if (incomingIsNewerDay) rSunAt else lSunAt,
             goalMinutes = if (chooseSettings) incoming.goalMinutes else local.goalMinutes,
             thresholdLux = if (chooseSettings) incoming.thresholdLux else local.thresholdLux,
+            daylightMode = if (chooseSettings) incoming.daylightMode else local.daylightMode,
             settingsAt = maxOf(lSettingsAt, rSettingsAt),
             samplingIntervalMinutes = if (chooseSettings) incoming.samplingIntervalMinutes else local.samplingIntervalMinutes,
             screenOffWakeEnabled = if (chooseSettings) incoming.screenOffWakeEnabled else local.screenOffWakeEnabled,
@@ -284,6 +348,7 @@ fun mergeSunStates(local: SunState, incoming: SunState, source: StateSource): Su
         weatherAt = if (chooseWeather) maxOf(lWeatherAt, rWeatherAt) else lWeatherAt,
         goalMinutes = if (chooseSettings) incoming.goalMinutes else local.goalMinutes,
         thresholdLux = if (chooseSettings) incoming.thresholdLux else local.thresholdLux,
+        daylightMode = if (chooseSettings) incoming.daylightMode else local.daylightMode,
         settingsAt = maxOf(lSettingsAt, rSettingsAt),
         samplingIntervalMinutes = if (chooseSettings) incoming.samplingIntervalMinutes else local.samplingIntervalMinutes,
         screenOffWakeEnabled = if (chooseSettings) incoming.screenOffWakeEnabled else local.screenOffWakeEnabled,
@@ -351,7 +416,7 @@ object SunlightStore {
             },
             settingsAt = when {
                 transformed.settingsAt != old.settingsAt -> transformed.settingsAt
-                transformed.goalMinutes != old.goalMinutes || transformed.thresholdLux != old.thresholdLux || transformed.samplingIntervalMinutes != old.samplingIntervalMinutes || transformed.screenOffWakeEnabled != old.screenOffWakeEnabled || transformed.uvReminderEnabled != old.uvReminderEnabled -> now
+                transformed.goalMinutes != old.goalMinutes || transformed.thresholdLux != old.thresholdLux || transformed.samplingIntervalMinutes != old.samplingIntervalMinutes || transformed.screenOffWakeEnabled != old.screenOffWakeEnabled || transformed.uvReminderEnabled != old.uvReminderEnabled || transformed.daylightMode != old.daylightMode -> now
                 else -> old.settingsAt.takeIf { it > 0 } ?: old.updatedAt
             }
         )
@@ -378,7 +443,7 @@ object SunlightStore {
         val updated = p.getLong("updated", 0)
         return SunState(
             day = p.getString("day", today) ?: today,
-            sunlightSeconds = p.getLong("seconds", 0), goalMinutes = p.getInt("goal", 30),
+            sunlightSeconds = p.getLong("seconds", 0), goalMinutes = p.getInt("goal", 45),
             thresholdLux = p.getInt("threshold", 1800), latestLux = p.getFloat("lux", 0f),
             uvi = if (p.contains("uvi")) p.getFloat("uvi", 0f).toDouble() else null,
             sunrise = p.getString("sunrise", null), sunset = p.getString("sunset", null), updatedAt = updated,
@@ -390,7 +455,8 @@ object SunlightStore {
             samplingLogs = decodeSamplingLogs(p.getString("sampling_logs", null)),
             effectiveDaylightSeconds = p.getLong("effective_seconds", 0),
             brightSeconds = p.getLong("bright_seconds", 0),
-            effectiveAt = p.getLong("effective_at", updated)
+            effectiveAt = p.getLong("effective_at", updated),
+            daylightMode = p.getString("daylight_mode", DaylightMode.ADULT.stored) ?: DaylightMode.ADULT.stored
         )
     }
 
@@ -408,6 +474,7 @@ object SunlightStore {
                 putLong("effective_seconds", state.effectiveDaylightSeconds)
                 putLong("bright_seconds", state.brightSeconds)
                 putLong("effective_at", state.effectiveAt)
+                putString("daylight_mode", state.daylightMode)
                 putString("sampling_logs", encodeSamplingLogs(state.samplingLogs))
             }.apply()
     }
@@ -475,12 +542,13 @@ object SunlightStore {
         putInt("samplingIntervalMinutes", s.samplingIntervalMinutes); putBoolean("screenOffWakeEnabled", s.screenOffWakeEnabled); putBoolean("uvReminderEnabled", s.uvReminderEnabled)
         putString("samplingLogsJson", encodeSamplingLogs(s.samplingLogs))
         putLong("effectiveSeconds", s.effectiveDaylightSeconds); putLong("brightSeconds", s.brightSeconds); putLong("effectiveAt", s.effectiveAt)
+        putString("daylightMode", s.daylightMode)
         s.uvi?.let { putDouble("uvi", it) }; s.sunrise?.let { putString("sunrise", it) }; s.sunset?.let { putString("sunset", it) }
     }
 
     fun fromMap(m: DataMap) = SunState(
         day = m.getString("day") ?: LocalDate.now().toString(), sunlightSeconds = m.getLong("seconds"),
-        goalMinutes = m.getInt("goal", 30), thresholdLux = m.getInt("threshold", 1800), latestLux = m.getFloat("lux"),
+        goalMinutes = m.getInt("goal", 45), thresholdLux = m.getInt("threshold", 1800), latestLux = m.getFloat("lux"),
         uvi = if (m.containsKey("uvi")) m.getDouble("uvi") else null, sunrise = m.getString("sunrise"), sunset = m.getString("sunset"),
         updatedAt = m.getLong("updated"), sunlightAt = m.getLong("sunlightAt", m.getLong("updated")),
         luxAt = m.getLong("luxAt", m.getLong("updated")), weatherAt = m.getLong("weatherAt", m.getLong("updated")),
@@ -491,7 +559,8 @@ object SunlightStore {
         samplingLogs = if (m.containsKey("samplingLogsJson")) decodeSamplingLogs(m.getString("samplingLogsJson")) else emptyList(),
         effectiveDaylightSeconds = m.getLong("effectiveSeconds", 0),
         brightSeconds = m.getLong("brightSeconds", 0),
-        effectiveAt = m.getLong("effectiveAt", m.getLong("updated"))
+        effectiveAt = m.getLong("effectiveAt", m.getLong("updated")),
+        daylightMode = m.getString("daylightMode") ?: DaylightMode.ADULT.stored
     )
 }
 

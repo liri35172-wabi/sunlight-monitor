@@ -197,3 +197,13 @@ luxWeight:  <250 lux → 0    （室内光，不记）
 - 行业对照（无 UV 传感器，UV 来自预报/当地指数）：OPPO 官方“环境光传感器 + 当地紫外线指数”；Apple Watch Time in Daylight 环境光算法（本对话已核验）
 
 > 注：本轮新增的 250/1000/0.5 是**产品参数待标定**，不是引用文献里的“已验证阈值”。引用文献只支撑“量级方向”，不支持“精确可当生物学分界”的说法。
+
+---
+
+## 9. Phase 1+2 落地（O1–O3 已锁定）
+
+- **O1 双模式可切换**：`DaylightMode`（`ADULT` 默认 45 分钟，`CHILD` 100 分钟）；目标是显式产品预设，非科学阈值。`SunState.daylightMode` 随 `settingsAt` 同步，旧包缺字段读作 `ADULT` 且保留其 `goalMinutes`（自定义）。切换模式设为该预设，滑杆可再覆盖（模式保持）。
+- **O2 预报UV提醒保留并降级**：手机唯一触发（ID 21），文案必含 `预报UV` 与更新时间；天气 `weatherAt` 超 6 小时过期则抑制触发并提示刷新；手表不再触发（只透传预报上下文）；ID 17/18/20 全部按有效分钟判定且日去重，ID 19（加权达成度）退役不再发送。
+- **O3 0.5 占位保留**：250–999 lux 权重 0.5 继续，文档与关于页均标注为待 Galaxy Watch 7 字段标定的产品占位。
+- 界面切换：手机/手表/小组件/Tile/Complication 主指标已换成有效日光分钟，`weightedAttainmentPercent` 标记 deprecated 仅作读兼容；后端 `validate_state/merge_state` 向后兼容地透传 `daylightMode/effectiveDaylightSeconds/brightSeconds/effectiveAt`（旧客户端缺键仍可读写）。
+- 未做：真机验证、字段标定、历史趋势切有效序列（仍用旧 `sunlightSeconds` 历史）、预报误差日志。

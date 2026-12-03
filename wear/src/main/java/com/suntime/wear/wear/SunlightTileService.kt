@@ -17,7 +17,7 @@ import com.suntime.wear.shared.SunlightStore
 class SunlightTileService : TileService() {
     override fun onTileRequest(requestParams: RequestBuilders.TileRequest): ListenableFuture<TileBuilders.Tile> {
         val state = SunlightStore.read(this)
-        val minutes = state.sunlightSeconds / 60
+        val minutes = state.effectiveDaylightSeconds / 60
         val fraction = (minutes.toFloat() / state.goalMinutes.coerceAtLeast(1)).coerceIn(0f, 1f)
         fun arc(color: Int, length: Float) = LayoutElementBuilders.Arc.Builder()
             .setAnchorAngle(DimensionBuilders.degrees(0f))

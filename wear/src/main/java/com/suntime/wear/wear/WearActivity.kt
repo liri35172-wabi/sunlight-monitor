@@ -158,7 +158,8 @@ class WearActivity : ComponentActivity() {
                         .background(WatchBlack)
                 ) {
                     if (!showSettings) {
-                        val progress = (state.sunlightSeconds / 60f / state.goalMinutes.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        val effectiveMin = state.effectiveDaylightSeconds / 60
+                        val progress = (state.effectiveDaylightSeconds / 60f / state.goalMinutes.coerceAtLeast(1)).coerceIn(0f, 1f)
                         val reached = progress >= 1f
                         Column(
                             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 30.dp, vertical = 16.dp),
@@ -187,7 +188,8 @@ class WearActivity : ComponentActivity() {
                                         if (reached) Text("已达标", color = WatchSunGreen, style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
-                                Text("已检测 ${state.sunlightSeconds / 60} / ${state.goalMinutes} 分钟", color = WatchWhite, style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), modifier = Modifier.padding(top = 12.dp), textAlign = TextAlign.Center)
+                                Text("有效日光 $effectiveMin / ${state.goalMinutes} 分钟", color = WatchWhite, style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), modifier = Modifier.padding(top = 12.dp), textAlign = TextAlign.Center)
+                                Text("${state.modeLabel} · 强光 ${state.brightSeconds / 60} 分钟", color = WatchMuted, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
                                 Text("${state.latestLux.toInt()} lx", color = WatchSunAmber, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), modifier = Modifier.padding(top = 6.dp), textAlign = TextAlign.Center)
                             }
                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -220,6 +222,17 @@ class WearActivity : ComponentActivity() {
                             contentPadding = PaddingValues(horizontal = 26.dp, vertical = 14.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
+                            item { WatchGroupTitle("目标模式") }
+                            item {
+                                WatchCard {
+                                    Text("${state.modeLabel} · 预设 ${DaylightMode.preset(state.mode)} 分钟（产品预设，非科学阈值）", color = WatchWhite, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(daylightMode = DaylightMode.ADULT.stored, goalMinutes = DaylightMode.preset(DaylightMode.ADULT)) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } }) { Text(if (state.mode == DaylightMode.ADULT) "✓ 成人 45" else "成人 45") }
+                                        OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(daylightMode = DaylightMode.CHILD.stored, goalMinutes = DaylightMode.preset(DaylightMode.CHILD)) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } }) { Text(if (state.mode == DaylightMode.CHILD) "✓ 儿童 100" else "儿童 100") }
+                                    }
+                                    Text("切换即设为该预设；之后可用下方 − / + 自定义覆盖（模式保持）。", color = WatchMutedDark, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
                             item { WatchGroupTitle("今日目标") }
                             item {
                                 WatchCard {
@@ -244,7 +257,7 @@ class WearActivity : ComponentActivity() {
                             item {
                                 WatchCard {
                                     OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(uvReminderEnabled = !it.uvReminderEnabled) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } }) { Text("高紫外线防晒提醒：${if (state.uvReminderEnabled) "开" else "关"}") }
-                                    Text("UV ≥ 6.0 且强光在日出至日落之间时，每天最多提醒一次", color = WatchMuted, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+                                    Text("预报UV偏高时由手机每天最多提醒一次（预报口吻）；手表不重复触发", color = WatchMuted, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
                                 }
                             }
                             item { WatchGroupTitle("采样频率") }

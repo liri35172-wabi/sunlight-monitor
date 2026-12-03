@@ -114,6 +114,9 @@ def validate_state(value: object) -> dict:
     uv_reminder = value.get("uvReminderEnabled", True)
     if not isinstance(uv_reminder, bool):
         raise ValueError("uvReminderEnabled must be boolean")
+    daylight_mode = value.get("daylightMode", "ADULT")
+    if not isinstance(daylight_mode, str) or daylight_mode not in ("ADULT", "CHILD"):
+        raise ValueError("daylightMode must be ADULT or CHILD")
     sampling_logs = parse_sampling_logs(value.get("samplingLogs", []))
     return {
         "day": day.isoformat(),
@@ -133,6 +136,10 @@ def validate_state(value: object) -> dict:
         "screenOffWakeEnabled": screen_off_wake,
         "uvReminderEnabled": uv_reminder,
         "samplingLogs": sampling_logs,
+        "effectiveDaylightSeconds": integer("effectiveDaylightSeconds") if "effectiveDaylightSeconds" in value else 0,
+        "brightSeconds": integer("brightSeconds") if "brightSeconds" in value else 0,
+        "effectiveAt": integer("effectiveAt") if "effectiveAt" in value else integer("updatedAt"),
+        "daylightMode": daylight_mode,
     }
 
 
@@ -152,6 +159,8 @@ def merge_state(existing: dict | None, incoming: dict, source: str = "CLOUD") ->
     result["day"] = chosen_day
     if same_day:
         result["sunlightSeconds"] = max(existing["sunlightSeconds"], incoming["sunlightSeconds"])
+        result["effectiveDaylightSeconds"] = max(existing.get("effectiveDaylightSeconds", 0), incoming["effectiveDaylightSeconds"])
+        result["brightSeconds"] = max(existing.get("brightSeconds", 0), incoming["brightSeconds"])
         if source == "WATCH" and incoming["luxAt"] >= existing["luxAt"]:
             result["latestLux"] = incoming["latestLux"]
             result["luxAt"] = incoming["luxAt"]
@@ -164,6 +173,8 @@ def merge_state(existing: dict | None, incoming: dict, source: str = "CLOUD") ->
             result["weatherAt"] = incoming["weatherAt"]
     elif incoming_newer_day:
         result["sunlightSeconds"] = incoming["sunlightSeconds"]
+        result["effectiveDaylightSeconds"] = incoming["effectiveDaylightSeconds"]
+        result["brightSeconds"] = incoming["brightSeconds"]
         if source == "WATCH":
             result["latestLux"] = incoming["latestLux"]
             result["luxAt"] = incoming["luxAt"]
@@ -173,12 +184,14 @@ def merge_state(existing: dict | None, incoming: dict, source: str = "CLOUD") ->
             result["weatherAt"] = incoming["weatherAt"]
     if incoming["settingsAt"] > existing["settingsAt"]:
         result["goalMinutes"] = incoming["goalMinutes"]
+        result["daylightMode"] = incoming["daylightMode"]
         result["thresholdLux"] = incoming["thresholdLux"]
         result["samplingIntervalMinutes"] = incoming["samplingIntervalMinutes"]
         result["screenOffWakeEnabled"] = incoming["screenOffWakeEnabled"]
         result["uvReminderEnabled"] = incoming["uvReminderEnabled"]
         result["settingsAt"] = incoming["settingsAt"]
     result["samplingLogs"] = merge_sampling_logs(existing["samplingLogs"], incoming["samplingLogs"])
+    result["effectiveAt"] = max(existing.get("effectiveAt", existing["updatedAt"]), incoming["effectiveAt"])
     result["sunlightAt"] = max(existing["sunlightAt"], incoming["sunlightAt"])
     result["updatedAt"] = max(existing["updatedAt"], incoming["updatedAt"])
     return result
