@@ -108,7 +108,7 @@ private val WarnRed = Color(0xFFE53935)
 
 @Composable
 private fun IconChip(icon: ImageVector, containerColor: Color, iconColor: Color = Color.White) {
-    Surface(shape = CircleShape, color = containerColor, modifier = Modifier.size(44.dp)) {
+    Surface(shape = CircleShape, color = containerColor, modifier = Modifier.size(44.dp).shadow(3.dp, CircleShape)) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = null, tint = iconColor, modifier = Modifier.size(24.dp))
         }
@@ -130,9 +130,9 @@ private fun SunCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(28.dp),
         colors = CardDefaults.cardColors(containerColor = containerColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
     ) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.White, Color(0xFFF7FBF8)))).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (icon != null) IconChip(icon = icon, containerColor = GreenTint, iconColor = MorningGreen)
                 Text(title, style = MaterialTheme.typography.titleMedium, color = Ink, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -441,30 +441,38 @@ class MainActivity : ComponentActivity() {
                                 val progress = (state.effectiveDaylightSeconds / 60f / state.goalMinutes.coerceAtLeast(1)).coerceIn(0f, 1f)
                                 val reached = state.effectiveDaylightSeconds >= state.goalMinutes * 60L
                                 val animatedProgress by animateFloatAsState(targetValue = progress, animationSpec = tween(800, easing = FastOutSlowInEasing), label = "ring")
+                                val heroUvi = if (ForecastUvPolicy.isWeatherFresh(state.weatherAt, System.currentTimeMillis())) state.uvi else null
                                 val heroStatus: String = when {
-                                    reached -> "今天的份够了，继续晒要记得防晒"
-                                    state.latestLux < 250f -> "光线很弱，先不计时间"
-                                    state.latestLux >= 1000f -> "亮度够了，正在攒有效分钟"
+                                    reached && (heroUvi ?: 0.0) >= 6.0 -> "目标达成啦，继续晒记得防晒"
+                                    reached && (heroUvi ?: 0.0) >= 3.0 -> "目标达成啦，想晒就撑个遮阳"
+                                    reached -> "目标达成啦，放心歇一会儿"
+                                    state.latestLux < 250f -> "现在光线很弱，先不计时"
+                                    state.latestLux >= 1000f -> "光线够亮，正在帮你攒分钟"
                                     else -> "光线还行，慢慢攒着"
                                 }
                                 Card(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier.fillMaxWidth().shadow(8.dp, RoundedCornerShape(28.dp)),
                                     shape = RoundedCornerShape(28.dp),
                                     colors = CardDefaults.cardColors(containerColor = Color.White),
                                     elevation = CardDefaults.cardElevation(0.dp)
                                 ) {
                                     Column(
-                                        Modifier.fillMaxWidth().background(Color.White).padding(20.dp),
+                                        Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.White, Color(0xFFE6F5EC)))).padding(20.dp),
                                         verticalArrangement = Arrangement.spacedBy(14.dp)
                                     ) {
                                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                            IconChip(icon = Icons.Outlined.WbSunny, containerColor = GreenTint, iconColor = MorningGreen)
+                                            Surface(shape = CircleShape, color = MorningGreen, modifier = Modifier.size(48.dp).shadow(4.dp, CircleShape)) { Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF2ECC8A), MorningGreen))), contentAlignment = Alignment.Center) { Icon(Icons.Filled.WbSunny, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp)) } }
                                             Text("今日有效日光", style = MaterialTheme.typography.titleMedium, color = Ink, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f), maxLines = 1)
                                             Surface(shape = CircleShape, color = GreenTint) {
                                                 Text(state.modeLabel, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp), color = MorningGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                             }
                                         }
-                                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                        Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
+                                            Canvas(Modifier.fillMaxSize()) {
+                                                drawCircle(Color(0x1400A862), radius = size.minDimension * 0.92f, center = Offset(size.width * 0.92f, size.height * 0.18f))
+                                                drawCircle(Color(0x1F00A862), radius = size.minDimension * 0.62f, center = Offset(size.width * 0.88f, size.height * 0.22f))
+                                                drawCircle(Color(0x1400A862), radius = 90f, center = Offset(size.width * 0.08f, size.height * 0.88f))
+                                            }
                                             Box(Modifier.size(178.dp), contentAlignment = Alignment.Center) {
                                                 Canvas(Modifier.fillMaxSize()) {
                                                     val stroke = 20.dp.toPx()
@@ -533,7 +541,12 @@ class MainActivity : ComponentActivity() {
                                     }
                                     durationRatio >= 1f -> {
                                         adviceTitle = "今日目标已达成"; adviceColor = Leaf
-                                        adviceBody = "有效日光分钟已达目标，后续外出按需防晒即可。"
+                                        adviceBody = when {
+                                            (currentUvi ?: 0.0) >= 6.0 -> "已达目标，预报UV偏高，后续外出记得防晒。"
+                                            (currentUvi ?: 0.0) >= 3.0 -> "已达目标，预报UV中等，后续外出适当遮阳就好。"
+                                            currentUvi == null -> "已达目标，UV预报还没拉到，外出按体感来。"
+                                            else -> "已达目标，预报UV较低，后续想晒就放心去。"
+                                        }
                                     }
                                     else -> {
                                         adviceTitle = "适合户外采光"; adviceColor = Ink
@@ -581,7 +594,7 @@ class MainActivity : ComponentActivity() {
                                             Text("日落 ${state.sunset ?: "—"}", style = MaterialTheme.typography.titleSmall, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
-                                    Text("天气预报，不是手腕实测，出门防晒按预报来。", style = MaterialTheme.typography.bodySmall, color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+                                    Text(when { (currentUvi ?: 0.0) >= 6.0 -> "天气预报，不是手腕实测，UV偏高时记得防晒。" ; (currentUvi ?: 0.0) >= 3.0 -> "天气预报，不是手腕实测，UV中等时适当遮阳。" ; else -> "天气预报，不是手腕实测，UV低时放心户外采光。" }, style = MaterialTheme.typography.bodySmall, color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
                                 }
                                 SunCard("采样记录", icon = Icons.Outlined.QueryStats, action = {
                                     Surface(shape = RoundedCornerShape(12.dp), color = GreenTint) {
