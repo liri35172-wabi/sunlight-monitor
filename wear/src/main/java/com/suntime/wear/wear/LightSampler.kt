@@ -22,7 +22,8 @@ import kotlin.coroutines.resume
 /** One short read; always unregisters sensors and releases the bounded CPU wake lock. */
 data class LightSampleResult(
     val lux: Float?, val worn: Boolean?, val sensorAvailable: Boolean, val timedOut: Boolean = false,
-    val failReason: String = ""
+    val failReason: String = "",
+    val wakeRetried: Boolean = false
 )
 
 object LightSampler {
@@ -31,6 +32,46 @@ object LightSampler {
     private const val OFFBODY_GRACE_MS = 400L
 
     suspend fun sampleOnce(context: Context, publishAndRefresh: Boolean = true): LightSampleResult {
+        val first = sampleOnceRaw(context, publishAndRefresh)
+        // Wake-once retry: a screen-off timeout often means the sensor was
+        // dormant, not that it is dark. Light the dim wake screen once and
+        // retry a single time. Only when a retry is warranted; never loops.
+        if (!shouldWakeRetry(context, first)) return first
+        try { DimWakeGate.wakeOnce(context) } catch (_: Exception) { return first }
+        val second = sampleOnceRaw(context, publishAndRefresh)
+        return when {
+            second.lux != null -> second.copy(wakeRetried = true)
+            second.timedOut -> second.copy(
+                wakeRetried = true,
+                failReason = "唤醒重测后仍没读到"
+            )
+            second.sensorAvailable -> second.copy(wakeRetried = true)
+            else -> second.copy(wakeRetried = true)
+        }
+    }
+
+    private fun shouldWakeRetry(context: Context, first: LightSampleResult): Boolean {
+        if (first.lux != null || !first.timedOut || !first.sensorAvailable) return false
+        val app = context.applicationContext
+        val power = app.getSystemService(Context.POWER_SERVICE) as PowerManager
+        if (power.isInteractive) return false
+        // Keep the existing guards: daylight window only, never while charging.
+        val state = try { SunlightStore.read(app) } catch (_: Exception) { return false }
+        val now = java.time.LocalDateTime.now().toLocalTime()
+        val sunrise = parseTimeOfDay(state.sunrise) ?: java.time.LocalTime.of(6, 0)
+        val sunset = parseTimeOfDay(state.sunset) ?: java.time.LocalTime.of(18, 0)
+        if (now.isBefore(sunrise) || !now.isBefore(sunset)) return false
+        val battery = app.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+        val plugged = battery?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+        if (plugged != 0) return false
+        return true
+    }
+
+    private fun parseTimeOfDay(value: String?): java.time.LocalTime? = try {
+        value?.let { java.time.LocalTime.parse(it.substringAfter('T').take(5)) }
+    } catch (_: Exception) { null }
+
+    private suspend fun sampleOnceRaw(context: Context, publishAndRefresh: Boolean = true): LightSampleResult {
         val app = context.applicationContext
         val power = app.getSystemService(Context.POWER_SERVICE) as PowerManager
         val wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SunTime:LightSample")

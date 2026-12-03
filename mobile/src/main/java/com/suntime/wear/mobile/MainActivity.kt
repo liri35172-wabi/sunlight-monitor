@@ -77,6 +77,7 @@ import com.google.android.gms.tasks.CancellationTokenSource
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import com.google.android.gms.wearable.Wearable
@@ -299,6 +300,7 @@ class MainActivity : ComponentActivity() {
         setContent { var state by remember { mutableStateOf(SunlightStore.read(this)) }; var range by remember { mutableIntStateOf(7) }
             val scope = rememberCoroutineScope()
             var isMeasuring by remember { mutableStateOf(false) }
+            var isSyncing by remember { mutableStateOf(false) }
             var phoneLuxResult by remember { mutableStateOf("") }
             var watchSampleResult by remember { mutableStateOf("") }
             var weatherMessage by remember { mutableStateOf("") }
@@ -342,10 +344,30 @@ class MainActivity : ComponentActivity() {
                 SunlightSyncRouter.publish(this@MainActivity, next, StateSource.MOBILE)
             }
             fun doSync() {
-                SunlightSyncRouter.syncNow(this@MainActivity, SunlightStore.read(this@MainActivity), StateSource.MOBILE) { _, message ->
-                    lastSyncAt = CloudSyncClient.lastSuccessfulSyncAt(this@MainActivity)
-                    state = SunlightStore.read(this@MainActivity)
-                    android.widget.Toast.makeText(this@MainActivity, message, android.widget.Toast.LENGTH_SHORT).show()
+                if (isSyncing) return
+                isSyncing = true
+                scope.launch {
+                    var pullOk = false
+                    var pullHint = ""
+                    try {
+                        pullHint = requestWatchState(this@MainActivity)
+                        pullOk = pullHint.contains("拉回来了") || pullHint.contains("已经一样了")
+                    } catch (_: Exception) {
+                        pullHint = "手表那边暂时没回音"
+                    }
+                    SunlightSyncRouter.syncNow(this@MainActivity, SunlightStore.read(this@MainActivity), StateSource.MOBILE) { _, message ->
+                        lastSyncAt = CloudSyncClient.lastSuccessfulSyncAt(this@MainActivity)
+                        state = SunlightStore.read(this@MainActivity)
+                        isSyncing = false
+                        val finalMessage = if (pullOk && (message.contains("开始同步") || message.contains("好了"))) {
+                            "手表数据拉回来了，也把手机设置推出去了"
+                        } else if (pullOk) {
+                            message
+                        } else {
+                            message
+                        }
+                        android.widget.Toast.makeText(this@MainActivity, finalMessage, android.widget.Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
             fun doRefreshWeather() {
@@ -577,7 +599,7 @@ class MainActivity : ComponentActivity() {
                                             val timeLabel = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(entry.timestamp))
                                             val screenLabel = if (entry.interactive) "亮屏" else "息屏"
                                             val lux = entry.lux
-                                            val sourceLabel = if (entry.source == "远程") "手机触发" else entry.source
+                                            val sourceLabel = (if (entry.source == "远程") "手机触发" else entry.source) + if (entry.wakeRetried) "·唤醒重测" else ""
                                             val statusLabel = when {
                                                 lux != null && lux < 250f -> "光线很弱 ${lux.toInt()} lx"
                                                 lux != null -> "${lux.toInt()} lx" + if (lux >= state.thresholdLux) "，亮度够了" else "，亮度还差一点"
@@ -813,6 +835,41 @@ class MainActivity : ComponentActivity() {
             "手表 5 秒没回音，手机读数不受影响"
         } catch (_: Exception) {
             "手表这边没能测成，看看手表有没有连上"
+        }
+    }
+
+    private suspend fun requestWatchState(context: android.content.Context): String {
+        if (GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) != ConnectionResult.SUCCESS) {
+            return "手表同步需要 Google 服务，现在用不了"
+        }
+        val beforeUpdatedAt = SunlightStore.read(context).updatedAt
+        return try {
+            withTimeoutOrNull(2_500L) {
+                val nodes = Wearable.getNodeClient(context).connectedNodes.awaitCompat()
+                if (nodes.isEmpty()) return@withTimeoutOrNull "手表没连上"
+                val channel = Channel<SunState>(Channel.CONFLATED)
+                val receiver = object : BroadcastReceiver() {
+                    override fun onReceive(c: android.content.Context?, intent: Intent?) {
+                        val latest = SunlightStore.read(context)
+                        if (latest.updatedAt > beforeUpdatedAt) channel.trySend(latest)
+                    }
+                }
+                val filter = IntentFilter(SunlightStore.ACTION_STATE_UPDATED)
+                androidx.core.content.ContextCompat.registerReceiver(context, receiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+                try {
+                    for (node in nodes) {
+                        Wearable.getMessageClient(context)
+                            .sendMessage(node.id, "/sunlight/sync_request", byteArrayOf()).awaitCompat()
+                    }
+                    val pulled = channel.receive()
+                    if (pulled.latestLux < 250f) "手表数据拉回来了" else "手表数据拉回来了"
+                } finally {
+                    context.unregisterReceiver(receiver)
+                    channel.close()
+                }
+            } ?: "已经一样了"
+        } catch (_: Exception) {
+            "手表那边暂时没回音"
         }
     }
 

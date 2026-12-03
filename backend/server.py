@@ -41,7 +41,7 @@ def parse_sampling_logs(value: object) -> list:
         source = item.get("source", "自动")
         if not isinstance(source, str) or not source or len(source) > 20:
             raise ValueError("samplingLogs source must be a short string")
-        for flag in ("interactive", "timedOut", "sensorAvailable"):
+        for flag in ("interactive", "timedOut", "sensorAvailable", "wakeRetried"):
             if flag in item and not isinstance(item[flag], bool):
                 raise ValueError(f"samplingLogs {flag} must be boolean")
         lux = item.get("lux")
@@ -61,6 +61,7 @@ def parse_sampling_logs(value: object) -> list:
             "lux": lux,
             "timedOut": bool(item.get("timedOut", False)),
             "sensorAvailable": bool(item.get("sensorAvailable", True)),
+            "wakeRetried": bool(item.get("wakeRetried", False)),
         })
     return merge_sampling_logs([], logs)
 

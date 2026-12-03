@@ -25,7 +25,8 @@ internal fun SamplingLogEntry.displayText(): String {
         !sensorAvailable -> "没有光线传感器"
         else -> "没读到读数"
     }
-    return "$time $source·$screen $result"
+    val wakeMark = if (wakeRetried) "·唤醒重测" else ""
+    return "$time $source$wakeMark·$screen $result"
 }
 
 /**
@@ -56,7 +57,8 @@ internal object SamplingDebugLog {
                         lux = if (item.isNull("lux")) null else item.optDouble("lux").toFloat(),
                         timedOut = item.optBoolean("timedOut"),
                         sensorAvailable = item.optBoolean("sensorAvailable", true),
-                        failReason = item.optString("failReason", "")
+                        failReason = item.optString("failReason", ""),
+                        wakeRetried = item.optBoolean("wakeRetried", false)
                     )
                 }
             }.getOrDefault(emptyList())
@@ -72,7 +74,8 @@ internal object SamplingDebugLog {
             lux = result.lux,
             timedOut = result.timedOut,
             sensorAvailable = result.sensorAvailable,
-            failReason = result.failReason
+            failReason = result.failReason,
+            wakeRetried = result.wakeRetried
         )
         val updated = runCatching { SunlightStore.mergeSamplingLogEntries(app, listOf(entry)) }
             .getOrElse { SunlightStore.read(app).copy(samplingLogs = listOf(entry) + SunlightStore.read(app).samplingLogs) }
@@ -82,7 +85,7 @@ internal object SamplingDebugLog {
             recent.forEach { value ->
                 json.put(JSONObject().put("timestamp", value.timestamp).put("source", value.source)
                     .put("interactive", value.interactive).put("lux", value.lux ?: JSONObject.NULL)
-                    .put("timedOut", value.timedOut).put("sensorAvailable", value.sensorAvailable).put("failReason", value.failReason))
+                    .put("timedOut", value.timedOut).put("sensorAvailable", value.sensorAvailable).put("failReason", value.failReason).put("wakeRetried", value.wakeRetried))
             }
             context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()
                 .putString(RECORDS, json.toString()).apply()
