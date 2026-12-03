@@ -98,6 +98,9 @@ class HighFreqSampleReceiver : BroadcastReceiver() {
                 val interactive = (app.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
                 if (plugged == 0 && (interactive || SamplingPolicy.shouldReadWhenScreenOff(state.samplingIntervalMinutes, state.screenOffWakeEnabled))) {
                     SampleRunner.run(app, state.samplingIntervalMinutes)
+                } else {
+                    val reason = if (plugged != 0) "跳过·充电中" else "跳过·息屏未开"
+                    SamplingDebugLog.record(app, SamplingDebugSource.AUTOMATIC, interactive, LightSampleResult(null, null, sensorAvailable = true, timedOut = false, failReason = reason))
                 }
             } finally {
                 HighFreqSampleScheduler.scheduleNext(app)

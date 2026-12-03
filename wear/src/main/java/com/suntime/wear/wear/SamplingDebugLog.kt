@@ -11,7 +11,7 @@ import java.util.Date
 import java.util.Locale
 
 internal enum class SamplingDebugSource(val label: String) {
-    AUTOMATIC("自动"), REMOTE("远程"), MANUAL("手动")
+    AUTOMATIC("自动"), REMOTE("手机触发"), MANUAL("手动")
 }
 
 internal fun SamplingLogEntry.displayText(): String {
@@ -20,9 +20,9 @@ internal fun SamplingLogEntry.displayText(): String {
     val luxValue = lux
     val result = when {
         luxValue != null -> "${luxValue.toInt()} lx"
-        timedOut -> "超时"
+        timedOut -> "超时·${failReason.ifBlank { "传感器无回调" }}"
         !sensorAvailable -> "无传感器"
-        else -> "无读数"
+        else -> failReason.ifBlank { "无读数" }
     }
     return "$time $source·$screen $result"
 }
@@ -54,7 +54,8 @@ internal object SamplingDebugLog {
                         interactive = item.optBoolean("interactive"),
                         lux = if (item.isNull("lux")) null else item.optDouble("lux").toFloat(),
                         timedOut = item.optBoolean("timedOut"),
-                        sensorAvailable = item.optBoolean("sensorAvailable", true)
+                        sensorAvailable = item.optBoolean("sensorAvailable", true),
+                        failReason = item.optString("failReason", "")
                     )
                 }
             }.getOrDefault(emptyList())
@@ -69,7 +70,8 @@ internal object SamplingDebugLog {
             interactive = interactive,
             lux = result.lux,
             timedOut = result.timedOut,
-            sensorAvailable = result.sensorAvailable
+            sensorAvailable = result.sensorAvailable,
+            failReason = result.failReason
         )
         val updated = runCatching { SunlightStore.mergeSamplingLogEntries(app, listOf(entry)) }
             .getOrElse { SunlightStore.read(app).copy(samplingLogs = listOf(entry) + SunlightStore.read(app).samplingLogs) }
@@ -79,11 +81,28 @@ internal object SamplingDebugLog {
             recent.forEach { value ->
                 json.put(JSONObject().put("timestamp", value.timestamp).put("source", value.source)
                     .put("interactive", value.interactive).put("lux", value.lux ?: JSONObject.NULL)
-                    .put("timedOut", value.timedOut).put("sensorAvailable", value.sensorAvailable))
+                    .put("timedOut", value.timedOut).put("sensorAvailable", value.sensorAvailable).put("failReason", value.failReason))
             }
             context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()
                 .putString(RECORDS, json.toString()).apply()
         }
         runCatching { SunlightSync.publishSamplingLog(app, updated.samplingLogs) }
+    }
+
+    /**
+     * Local-only skip diagnostics (night gate, charging, screen-off gated).
+     * Kept out of the synced samplingLogs so nightly periodic runs do not
+     * flood the phone log (cap 20); evidence stays on the watch for debug.
+     */
+    fun recordSkipLocal(context: Context, reason: String, interactive: Boolean) {
+        val app = context.applicationContext
+        synchronized(lock) {
+            val prefs = app.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+            val raw = prefs.getString("skip_records", null)
+            val arr = try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
+            arr.put(JSONObject().put("timestamp", System.currentTimeMillis()).put("reason", reason).put("interactive", interactive))
+            while (arr.length() > 20) arr.remove(0)
+            prefs.edit().putString("skip_records", arr.toString()).apply()
+        }
     }
 }

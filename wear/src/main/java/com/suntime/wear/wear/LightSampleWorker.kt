@@ -15,7 +15,10 @@ import java.time.Duration
 class LightSampleWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val state = SunlightStore.read(applicationContext)
-        if (com.suntime.wear.shared.SamplingPolicy.isHighFrequency(state.samplingIntervalMinutes)) return Result.success()
+        if (com.suntime.wear.shared.SamplingPolicy.isHighFrequency(state.samplingIntervalMinutes)) {
+            SamplingDebugLog.recordSkipLocal(applicationContext, "跳过·高频模式周期任务", (applicationContext.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive)
+            return Result.success()
+        }
         SampleRunner.run(applicationContext, 15)
         return Result.success()
     }
@@ -30,12 +33,15 @@ internal object SampleRunner {
         val sunrise = parseTime(before.sunrise) ?: LocalTime.of(6, 0)
         val sunset = parseTime(before.sunset) ?: LocalTime.of(18, 0)
         val localTime = nowLocal.toLocalTime()
-        if (localTime.isBefore(sunrise) || !localTime.isBefore(sunset)) return false
         val interactive = (app.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive
+        if (localTime.isBefore(sunrise) || !localTime.isBefore(sunset)) {
+            SamplingDebugLog.recordSkipLocal(app, "跳过·夜间（日出前/日落后）", interactive)
+            return false
+        }
         // SampleRunner owns the single sync/refresh for automatic samples:
         // LightSampler only stores the reading here, without publishing again.
         val result = try { LightSampler.sampleOnce(app, publishAndRefresh = false) }
-            catch (_: Exception) { LightSampleResult(null, null, sensorAvailable = true, timedOut = true) }
+            catch (_: Exception) { LightSampleResult(null, null, sensorAvailable = true, timedOut = true, failReason = "采样异常") }
         SamplingDebugLog.record(app, SamplingDebugSource.AUTOMATIC, interactive, result)
         val lux = result.lux ?: return false
         val now = System.currentTimeMillis()

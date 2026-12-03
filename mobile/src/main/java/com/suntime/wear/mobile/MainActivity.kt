@@ -308,7 +308,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                     (currentUvi ?: 0.0) >= 6.0 -> {
                                         adviceTitle = "预报UV偏高"; adviceColor = WarnRed
-                                        adviceBody = "预报UV偏高（预报值 $uvText），外出请做好防晒，避免正午暴晒。"
+                                        adviceBody = "预报值 $uvText，出家门请做好防晒，避免正午暴晒。"
                                     }
                                     durationRatio >= 1f -> {
                                         adviceTitle = "今日目标已达成"; adviceColor = Leaf
@@ -318,9 +318,9 @@ class MainActivity : ComponentActivity() {
                                         adviceTitle = "适合户外采光"; adviceColor = Ink
                                         adviceBody = when {
                                             currentUvi == null -> if (!weatherIsFreshNow && state.weatherAt > 0L) "天气预报已过期（超过6小时），刷新后查看预报UV；今天适合户外活动，记得按需补充水分。" else "今天适合户外活动，记得按需补充水分。"
-                                            currentUvi < 3.0 -> "预报UV较低（预报），适合户外活动。"
-                                            currentUvi < 6.0 -> "预报UV中等（预报），长时间户外建议适当遮阳。"
-                                            else -> "预报UV偏高（预报），外出请做好防晒。"
+                                            currentUvi < 3.0 -> "预报UV较低，适合户外活动。"
+                                            currentUvi < 6.0 -> "预报UV中等，长时间户外建议适当遮阳。"
+                                            else -> "预报UV偏高，外出请做好防晒。"
                                         }
                                     }
                                 }
@@ -374,16 +374,18 @@ class MainActivity : ComponentActivity() {
                                             val timeLabel = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(entry.timestamp))
                                             val screenLabel = if (entry.interactive) "亮屏" else "息屏"
                                             val lux = entry.lux
+                                            val sourceLabel = if (entry.source == "远程") "手机触发" else entry.source
                                             val statusLabel = when {
+                                                lux != null && lux < 250f -> "${lux.toInt()} lx · 过暗"
                                                 lux != null -> "${lux.toInt()} lx" + if (lux >= state.thresholdLux) " · 达标" else " · 未达标"
-                                                entry.timedOut -> "超时"
+                                                entry.timedOut -> "超时·${entry.failReason.ifBlank { "传感器无回调" }}"
                                                 !entry.sensorAvailable -> "无传感器"
-                                                else -> "无读数"
+                                                else -> entry.failReason.ifBlank { "无读数" }
                                             }
                                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                                     Text(timeLabel, style = MaterialTheme.typography.titleSmall, color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                                    Text("${entry.source} · $screenLabel", style = MaterialTheme.typography.labelSmall, color = Muted, fontSize = 12.sp)
+                                                    Text("$sourceLabel · $screenLabel", style = MaterialTheme.typography.labelSmall, color = Muted, fontSize = 12.sp)
                                                 }
                                                 Text(statusLabel, style = MaterialTheme.typography.labelMedium, color = if (statusLabel.contains("达标") && !statusLabel.contains("未达标")) Leaf else Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                             }
@@ -573,7 +575,7 @@ class MainActivity : ComponentActivity() {
     }
     private suspend fun requestWatchSample(context: android.content.Context): String {
         if (GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) != ConnectionResult.SUCCESS) {
-            return "无 GMS，手表远程测光不可用；手机读数仍保留"
+            return "无 GMS，手表测光（手机触发）不可用；手机读数仍保留"
         }
         val beforeLuxAt = SunlightStore.read(context).luxAt
         return try {

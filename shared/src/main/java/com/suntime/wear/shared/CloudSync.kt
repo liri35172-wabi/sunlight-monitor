@@ -139,7 +139,7 @@ object CloudSyncClient {
         s.samplingLogs.forEach { value ->
             logs.put(JSONObject().put("timestamp", value.timestamp).put("source", value.source)
                 .put("interactive", value.interactive).put("lux", value.lux ?: JSONObject.NULL)
-                .put("timedOut", value.timedOut).put("sensorAvailable", value.sensorAvailable))
+                .put("timedOut", value.timedOut).put("sensorAvailable", value.sensorAvailable).put("failReason", value.failReason))
         }
         put("samplingLogs", logs)
         put("source", source.name)

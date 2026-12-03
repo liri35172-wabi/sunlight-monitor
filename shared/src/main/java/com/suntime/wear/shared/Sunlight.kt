@@ -189,7 +189,8 @@ data class SamplingLogEntry(
     val interactive: Boolean,
     val lux: Float?,
     val timedOut: Boolean,
-    val sensorAvailable: Boolean
+    val sensorAvailable: Boolean,
+    val failReason: String = ""
 )
 
 /**
@@ -209,7 +210,7 @@ fun encodeSamplingLogs(logs: List<SamplingLogEntry>): String {
     logs.forEach { value ->
         json.put(JSONObject().put("timestamp", value.timestamp).put("source", value.source)
             .put("interactive", value.interactive).put("lux", value.lux ?: JSONObject.NULL)
-            .put("timedOut", value.timedOut).put("sensorAvailable", value.sensorAvailable))
+            .put("timedOut", value.timedOut).put("sensorAvailable", value.sensorAvailable).put("failReason", value.failReason))
     }
     return json.toString()
 }
@@ -228,7 +229,8 @@ fun decodeSamplingLogs(raw: String?): List<SamplingLogEntry> {
                 interactive = item.optBoolean("interactive"),
                 lux = if (item.isNull("lux")) null else item.optDouble("lux").toFloat(),
                 timedOut = item.optBoolean("timedOut"),
-                sensorAvailable = item.optBoolean("sensorAvailable", true)
+                sensorAvailable = item.optBoolean("sensorAvailable", true),
+                failReason = item.optString("failReason", "")
             )
         }
     }.getOrDefault(emptyList())

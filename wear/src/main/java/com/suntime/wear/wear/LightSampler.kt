@@ -21,7 +21,8 @@ import kotlin.coroutines.resume
 
 /** One short read; always unregisters sensors and releases the bounded CPU wake lock. */
 data class LightSampleResult(
-    val lux: Float?, val worn: Boolean?, val sensorAvailable: Boolean, val timedOut: Boolean = false
+    val lux: Float?, val worn: Boolean?, val sensorAvailable: Boolean, val timedOut: Boolean = false,
+    val failReason: String = ""
 )
 
 object LightSampler {
@@ -37,7 +38,7 @@ object LightSampler {
         try {
             val manager = app.getSystemService(Context.SENSOR_SERVICE) as SensorManager
             val light = manager.getDefaultSensor(Sensor.TYPE_LIGHT)
-                ?: return LightSampleResult(null, null, sensorAvailable = false)
+                ?: return LightSampleResult(null, null, sensorAvailable = false, failReason = "无光感传感器")
             val offBody = manager.getDefaultSensor(Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT)
             val measured = withTimeoutOrNull(SAMPLE_TIMEOUT_MS) {
                 suspendCancellableCoroutine<Pair<Float, Boolean?>?> { continuation ->
@@ -89,7 +90,7 @@ object LightSampler {
                     manager.registerListener(listener, light, SensorManager.SENSOR_DELAY_FASTEST, handler)
                 }
             }
-            if (measured == null) return LightSampleResult(null, null, sensorAvailable = true, timedOut = true)
+            if (measured == null) return LightSampleResult(null, null, sensorAvailable = true, timedOut = true, failReason = "2.5秒无回调")
             val (lux, worn) = measured
             // Force luxAt forward for every valid reading, even when lux is unchanged,
             // so the phone can tell a fresh return from the previous value.

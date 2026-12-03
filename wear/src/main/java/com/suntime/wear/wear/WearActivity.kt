@@ -40,6 +40,7 @@ import androidx.compose.runtime.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import com.suntime.wear.shared.*
 import java.util.concurrent.TimeUnit
 
@@ -203,8 +204,9 @@ class WearActivity : ComponentActivity() {
                                         SamplingDebugLog.record(applicationContext, SamplingDebugSource.MANUAL, interactive = true, result)
                                         sampleMessage = when {
                                             !result.sensorAvailable -> "没有光线传感器"
-                                            result.lux == null -> "没有有效读数（2.5 秒超时）"
-                                            else -> "${result.lux.toInt()} lx · ${if (result.lux >= state.thresholdLux) "已达标" else "未达标"} · ${when (result.worn) { true -> "已佩戴"; false -> "未佩戴"; null -> "佩戴未知" }}"
+                                            result.lux == null -> "没有有效读数（${result.failReason.ifBlank { "2.5 秒超时" }}）"
+                                            result.lux < 250f -> "${result.lux.toInt()} lx · 过暗 · ${when (result.worn) { true -> "已佩戴"; false -> "未佩戴"; null -> "佩戴未知" }}"
+                                            else -> "${result.lux.toInt()} lx · ${if (result.lux >= state.thresholdLux) "达标" else "未达标"} · ${when (result.worn) { true -> "已佩戴"; false -> "未佩戴"; null -> "佩戴未知" }}"
                                         }
                                         state = SunlightStore.read(this@WearActivity)
                                         isSampling = false
@@ -225,31 +227,27 @@ class WearActivity : ComponentActivity() {
                             item { WatchGroupTitle("目标模式") }
                             item {
                                 WatchCard {
-                                    Text("${state.modeLabel} · 预设 ${DaylightMode.preset(state.mode)} 分钟（产品预设，非科学阈值）", color = WatchWhite, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(daylightMode = DaylightMode.ADULT.stored, goalMinutes = DaylightMode.preset(DaylightMode.ADULT)) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } }) { Text(if (state.mode == DaylightMode.ADULT) "✓ 成人 45" else "成人 45") }
-                                        OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(daylightMode = DaylightMode.CHILD.stored, goalMinutes = DaylightMode.preset(DaylightMode.CHILD)) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } }) { Text(if (state.mode == DaylightMode.CHILD) "✓ 儿童 100" else "儿童 100") }
+                                    Text("当前预设 ${DaylightMode.preset(state.mode)} 分钟（产品预设，非科学阈值）", color = WatchWhite, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                        OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(daylightMode = DaylightMode.ADULT.stored, goalMinutes = DaylightMode.preset(DaylightMode.ADULT)) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } }, modifier = Modifier.weight(1f)) { Text(if (state.mode == DaylightMode.ADULT) "✓ 成人 45" else "成人 45", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
+                                        OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(daylightMode = DaylightMode.CHILD.stored, goalMinutes = DaylightMode.preset(DaylightMode.CHILD)) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } }, modifier = Modifier.weight(1f)) { Text(if (state.mode == DaylightMode.CHILD) "✓ 儿童 100" else "儿童 100", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                                     }
-                                    Text("切换即设为该预设；之后可用下方 − / + 自定义覆盖（模式保持）。", color = WatchMutedDark, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
-                                }
-                            }
-                            item { WatchGroupTitle("今日目标") }
-                            item {
-                                WatchCard {
                                     Text("每天目标  ${state.goalMinutes} 分钟", color = WatchWhite, textAlign = TextAlign.Center)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(goalMinutes = (it.goalMinutes - 5).coerceAtLeast(5)) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } }) { Text("目标 −") }
-                                        OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(goalMinutes = it.goalMinutes + 5) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } }) { Text("目标 +") }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                        OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(goalMinutes = (it.goalMinutes - 5).coerceAtLeast(5)) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } }, modifier = Modifier.weight(1f)) { Text("目标 −", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
+                                        OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(goalMinutes = it.goalMinutes + 5) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } }, modifier = Modifier.weight(1f)) { Text("目标 +", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                                     }
+                                    Text("切换即设为该预设；用上面的 − / + 可直接微调（模式保持）。", color = WatchMutedDark, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall, maxLines = 2)
                                 }
                             }
+
                             item { WatchGroupTitle("光照阈值") }
                             item {
                                 WatchCard {
                                     Text("超过 ${state.thresholdLux} lx 记时间", color = WatchWhite, textAlign = TextAlign.Center)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(thresholdLux = (it.thresholdLux - 100).coerceAtLeast(300)) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } }) { Text("阈值 −") }
-                                        OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(thresholdLux = (it.thresholdLux + 100).coerceAtMost(20000)) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } }) { Text("阈值 +") }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                        OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(thresholdLux = (it.thresholdLux - 100).coerceAtLeast(300)) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } }, modifier = Modifier.weight(1f)) { Text("阈值 −", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
+                                        OutlinedButton(onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(thresholdLux = (it.thresholdLux + 100).coerceAtMost(20000)) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } }, modifier = Modifier.weight(1f)) { Text("阈值 +", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                                     }
                                 }
                             }
