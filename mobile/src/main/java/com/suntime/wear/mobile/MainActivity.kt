@@ -94,7 +94,7 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 
-private val CanvasColor = Color(0xFFF4F5F2)
+private val CanvasColor = Color(0xFFF5F3EE)
 private val Ink = Color(0xFF14181A)
 private val Muted = Color(0xFF6B7280)
 private val MorningGreen = Color(0xFF00A862)
@@ -555,16 +555,7 @@ class MainActivity : ComponentActivity() {
                                     else -> "${weatherAgeMinutes / 60}小时前更新"
                                 }
                                 val weatherIsStale = weatherAgeMinutes >= 360
-                                SunCard("日照建议", icon = Icons.Outlined.WbSunny, action = {
-                                    IconButton(onClick = { doRefreshWeather() }) {
-                                        if (isWeatherRefreshing) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = MorningGreen)
-                                        else Icon(Icons.Outlined.Refresh, contentDescription = "刷新", tint = MorningGreen)
-                                    }
-                                }) {
-                                    Text(adviceTitle, style = MaterialTheme.typography.titleMedium, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = adviceColor)
-                                    Text(adviceBody, style = MaterialTheme.typography.bodyMedium, color = Ink, fontSize = 14.sp, lineHeight = 20.sp)
-                                }
-                                SunCard("预报UV", icon = Icons.Outlined.Cloud, action = {
+                                SunCard("今日建议", icon = Icons.Outlined.WbSunny, action = {
                                     Surface(shape = RoundedCornerShape(12.dp), color = GreenTint) {
                                         Text(
                                             if (weatherUpdatedLabel != null) "预报 · $weatherFreshText" else "预报 · 还没拉到",
@@ -574,7 +565,13 @@ class MainActivity : ComponentActivity() {
                                             fontSize = 12.sp, fontWeight = FontWeight.SemiBold
                                         )
                                     }
+                                    IconButton(onClick = { doRefreshWeather() }) {
+                                        if (isWeatherRefreshing) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = MorningGreen)
+                                        else Icon(Icons.Outlined.Refresh, contentDescription = "刷新", tint = MorningGreen)
+                                    }
                                 }) {
+                                    Text(adviceTitle, style = MaterialTheme.typography.titleMedium, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = adviceColor)
+                                    Text(adviceBody, style = MaterialTheme.typography.bodyMedium, color = Ink, fontSize = 14.sp, lineHeight = 20.sp)
                                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Text(uvText, style = MaterialTheme.typography.headlineLarge, color = Ink, fontSize = 44.sp, fontWeight = FontWeight.ExtraBold)
                                         Text("预报", style = MaterialTheme.typography.titleSmall, color = Muted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 6.dp))
@@ -585,7 +582,6 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                     Text("天气预报，不是手腕实测，出门防晒按预报来。", style = MaterialTheme.typography.bodySmall, color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
-                                    InfoHint("预报怎么来的？") { if (weatherUpdatedLabel != null) "预报快照 $weatherUpdatedLabel · Open-Meteo 把逐小时预报插值到现在，不是手腕实测。自动每6小时刷新，手动刷新拉的是最新快照，所以数值会漂移。它只做防晒上下文，永不参与有效分钟累积。" else "天气还没拉到，点右上角刷新拉一下。" }
                                 }
                                 SunCard("采样记录", icon = Icons.Outlined.QueryStats, action = {
                                     Surface(shape = RoundedCornerShape(12.dp), color = GreenTint) {
@@ -661,10 +657,10 @@ class MainActivity : ComponentActivity() {
                                     }
                                     Text(
                                         if (state.mode == DaylightMode.ADULT) "昼夜节律：晨间和白天稳定的光照帮助校准生物钟、白天更清醒。45 分钟是产品预设（非医学标准）。"
-                                        else "近视防控：户外时间与近视风险负相关（研究方向一致）。指南常见目标约每天 2 小时户外；本产品 100 分钟只是更易达成的预设（非医学标准）。",
+                                        else "近视防控：白天户外充足光照、减少长时间连轴近距离用眼有帮助，不只限于儿童，长期近距离用眼的成人同样适用。指南常见目标约每天 2 小时户外；本产品 100 分钟只是更易达成的预设（非医学标准）。",
                                         style = MaterialTheme.typography.bodySmall, color = Ink, fontSize = 13.sp, lineHeight = 18.sp
                                     )
-                                    InfoHint("为什么是 45 / 100 分钟？") { "两者都是产品预设（非医学标准），只是给昼夜节律和户外时长一个可执行的起点。切换会设为预设，之后可用滑杆覆盖（模式保持，数值为自定义）。100% 只表示到达预设，不等于健康需要量。当前：${state.modeLabel} · ${state.goalMinutes} 分钟" }
+                                    Text("两者都是产品预设（非医学标准），只是给昼夜节律和户外时长一个可执行的起点。切换会设为预设，之后可用滑杆覆盖（模式保持，数值为自定义）。100% 只表示到达预设，不等于健康需要量。当前：${state.modeLabel} · ${state.goalMinutes} 分钟", style = MaterialTheme.typography.bodySmall, color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         Text("每日目标（可自定义覆盖）", style = MaterialTheme.typography.titleMedium, color = Ink, fontSize = 15.sp)
                                         AnimatedContent(targetState = goalDraft.toInt(), label = "goalValue") { Text("$it 分钟", style = MaterialTheme.typography.titleMedium, color = Ink, fontWeight = FontWeight.Bold, fontSize = 17.sp) }
@@ -697,7 +693,7 @@ class MainActivity : ComponentActivity() {
                                         steps = 0,
                                         colors = SliderDefaults.colors(thumbColor = MorningGreen, activeTrackColor = MorningGreen, inactiveTrackColor = Track)
                                     )
-                                    InfoHint("阈值有什么用？") { "阈值只是给照度划条线做个标记，不改变有效分钟的分档（250 / 1000）。调高更严格，调低更宽松。" }
+                                    Text("阈值只是给照度划条线做个标记，不改变有效分钟的分档（250 / 1000）。调高更严格，调低更宽松。", style = MaterialTheme.typography.bodySmall, color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
                                 }
                                 SectionLabel("防晒提醒")
                                 SunCard("防晒提醒", icon = Icons.Outlined.Umbrella) {
@@ -719,7 +715,7 @@ class MainActivity : ComponentActivity() {
                                     CompactSegmented(listOf(15 to "15 分", 5 to "5 分", 3 to "3 分"), state.samplingIntervalMinutes) { interval ->
                                         saveSettingAndPublish(SunlightStore.update(this@MainActivity) { it.copy(samplingIntervalMinutes = interval, screenOffWakeEnabled = interval != 15 && it.screenOffWakeEnabled) })
                                     }
-                                    InfoHint("采样越密越耗电") { "5 / 3 分钟比 15 分钟更耗电；息屏时传感器可能读不到，省电模式可能推迟。很短的晒太阳可能被 15 分钟采样漏掉。" }
+                                    Text("5 / 3 分钟比 15 分钟更耗电；息屏时传感器可能读不到，省电模式可能推迟。很短的晒太阳可能被 15 分钟采样漏掉。", style = MaterialTheme.typography.bodySmall, color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
                                     Row(Modifier.fillMaxWidth().heightIn(56.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                             Text("息屏时也测一测", style = MaterialTheme.typography.titleSmall, color = Ink, fontSize = 15.sp)
@@ -1025,7 +1021,7 @@ private fun FormulaDetails() {
     Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("有效分钟 = 采样按照度分档加权累积：<250 lux 记 0，250–999 lux 记 0.5（未校准占位，待 Galaxy Watch 7 真机标定），≥1000 lux 记全额；单次最多记一个采样间隔（≤900 秒）。", style = MaterialTheme.typography.bodySmall, fontSize = 13.sp, lineHeight = 18.sp, color = Ink)
         Text("预报 UV（Open-Meteo 逐小时预报插值到现在，每 6 小时自动刷新，手动拉新快照）只做防晒上下文，永不参与累积计算。", style = MaterialTheme.typography.bodySmall, fontSize = 13.sp, lineHeight = 18.sp, color = Ink)
-        Text("双模式：昼夜节律默认 45 分钟（晨间光照与白天节奏参考）、近视防控默认 100 分钟（户外时间与近视防控方向预设），均为产品预设（非医学标准）。", style = MaterialTheme.typography.bodySmall, fontSize = 13.sp, lineHeight = 18.sp, color = Ink)
+        Text("双模式：昼夜节律默认 45 分钟（晨间光照与白天节奏参考）、近视防控默认 100 分钟（户外时间与近视防控方向预设，不只限于儿童），均为产品预设（非医学标准）。", style = MaterialTheme.typography.bodySmall, fontSize = 13.sp, lineHeight = 18.sp, color = Ink)
         Text("来源：CIE 209（UVI 定义）、Brown et al. 2022、Open-Meteo 文档。", style = MaterialTheme.typography.bodySmall, fontSize = 13.sp, lineHeight = 18.sp, color = Muted)
     }
 }
