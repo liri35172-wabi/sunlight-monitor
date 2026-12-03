@@ -183,7 +183,7 @@ class MainActivity : ComponentActivity() {
     private var pendingWeatherResult: ((String) -> Unit)? = null
     private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) refreshWeather { pendingWeatherResult?.invoke(it); pendingWeatherResult = null }
-        else { pendingWeatherResult?.invoke("需要定位权限才能获取本地天气"); pendingWeatherResult = null }
+        else { pendingWeatherResult?.invoke("要定位权限才能拿到本地天气"); pendingWeatherResult = null }
     }
     private val noticePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState)
@@ -225,7 +225,7 @@ class MainActivity : ComponentActivity() {
             var lastSyncAt by remember { mutableStateOf(CloudSyncClient.lastSuccessfulSyncAt(this)) }
             var cloudUrl by remember { mutableStateOf(CloudSyncClient.configuredBaseUrl(this) ?: "") }
             var cloudToken by remember { mutableStateOf("") }
-            var cloudMessage by remember { mutableStateOf(if (CloudSyncClient.isConfigured(this)) "已保存" else "") }
+            var cloudMessage by remember { mutableStateOf(if (CloudSyncClient.isConfigured(this)) "存好了" else "") }
             var expandedAdvanced by remember { mutableStateOf(false) }
             var goalDraft by remember(state.goalMinutes) { mutableFloatStateOf(state.goalMinutes.toFloat()) }
             var thresholdDraft by remember(state.thresholdLux) { mutableFloatStateOf(state.thresholdLux.toFloat()) }
@@ -324,7 +324,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 Surface(shape = CircleShape, color = Color.White, modifier = Modifier.fillMaxWidth().clickable { showSheet = true }) {
                                     Text(
-                                        "当前 ${state.latestLux.toInt()} lx · 实时测光 ›",
+                                        if (state.latestLux < 250f) "光线很弱 · 实时测光 ›" else "手表 ${state.latestLux.toInt()} lx · 实时测光 ›",
                                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 15.dp),
                                         style = MaterialTheme.typography.titleSmall, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                                         color = Ink,
@@ -373,7 +373,7 @@ class MainActivity : ComponentActivity() {
                                     else -> {
                                         adviceTitle = "适合户外采光"; adviceColor = Ink
                                         adviceBody = when {
-                                            currentUvi == null -> if (!weatherIsFreshNow && state.weatherAt > 0L) "天气预报已过期（超过6小时），刷新后查看预报UV；今天适合户外活动，记得按需补充水分。" else "今天适合户外活动，记得按需补充水分。"
+                                            currentUvi == null -> if (!weatherIsFreshNow && state.weatherAt > 0L) "天气预报有点旧了，刷新一下再看；今天适合户外活动，记得按需补充水分。" else "今天适合户外活动，记得按需补充水分。"
                                             currentUvi < 3.0 -> "预报UV较低，适合户外活动。"
                                             currentUvi < 6.0 -> "预报UV中等，长时间户外建议适当遮阳。"
                                             else -> "预报UV偏高，外出请做好防晒。"
@@ -383,10 +383,10 @@ class MainActivity : ComponentActivity() {
                                 val weatherUpdatedLabel = if (state.weatherAt > 0) SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(state.weatherAt)) else null
                                 val weatherAgeMinutes = if (state.weatherAt > 0) ((System.currentTimeMillis() - state.weatherAt) / 60000L).toInt() else -1
                                 val weatherFreshText = when {
-                                    state.weatherAt <= 0 -> "暂无天气数据"
-                                    weatherAgeMinutes < 0 -> "暂无天气数据"
+                                    state.weatherAt <= 0 -> "天气还没拉到"
+                                    weatherAgeMinutes < 0 -> "天气还没拉到"
                                     weatherAgeMinutes < 60 -> "刚刚更新"
-                                    weatherAgeMinutes >= 360 -> "数据已超过6小时，请刷新"
+                                    weatherAgeMinutes >= 360 -> "预报有点旧了，刷新一下吧"
                                     else -> "${weatherAgeMinutes / 60}小时前更新"
                                 }
                                 val weatherIsStale = weatherFreshText.contains("超过")
@@ -415,7 +415,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            if (weatherUpdatedLabel != null) "预报快照 $weatherUpdatedLabel · Open-Meteo 当前值（插值到现在）· 自动每6小时 · $weatherFreshText" else "暂无天气数据",
+                                            if (weatherUpdatedLabel != null) "预报快照 $weatherUpdatedLabel · Open-Meteo 当前值（插值到现在）· 自动每6小时 · $weatherFreshText" else "天气还没拉到",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (weatherIsStale) WarnOrange else Muted,
                                             fontSize = 11.sp,
@@ -425,10 +425,10 @@ class MainActivity : ComponentActivity() {
                                     InfoHint("预报UV怎么来的？", "Open-Meteo 预报把逐小时值插值到现在，不是手腕实测。自动每 6 小时刷新一次；手动刷新拉的是最新快照，所以数值会随时间漂移。它只做防晒上下文，永不参与有效分钟累积。")
                                 }
                                 SunCard("采样记录", action = {
-                                    Text(if (state.samplingLogs.isEmpty()) "暂无" else "${state.samplingLogs.size} 条", style = MaterialTheme.typography.labelSmall, color = Muted, fontSize = 12.sp)
+                                    Text(if (state.samplingLogs.isEmpty()) "还没记录" else "${state.samplingLogs.size} 条", style = MaterialTheme.typography.labelSmall, color = Muted, fontSize = 12.sp)
                                 }) {
                                     if (state.samplingLogs.isEmpty()) {
-                                        Text("暂无记录，等待手表采样同步后自动出现。", style = MaterialTheme.typography.bodySmall, color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+                                        Text("还没记录，手表测完会自动同步过来。", style = MaterialTheme.typography.bodySmall, color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
                                     } else {
                                         state.samplingLogs.take(10).forEachIndexed { idx, entry ->
                                             val timeLabel = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(entry.timestamp))
@@ -436,18 +436,18 @@ class MainActivity : ComponentActivity() {
                                             val lux = entry.lux
                                             val sourceLabel = if (entry.source == "远程") "手机触发" else entry.source
                                             val statusLabel = when {
-                                                lux != null && lux < 250f -> "${lux.toInt()} lx · 过暗"
-                                                lux != null -> "${lux.toInt()} lx" + if (lux >= state.thresholdLux) " · 达标" else " · 未达标"
-                                                entry.timedOut -> "超时·${entry.failReason.ifBlank { "传感器无回调" }}"
-                                                !entry.sensorAvailable -> "无传感器"
-                                                else -> entry.failReason.ifBlank { "无读数" }
+                                                lux != null && lux < 250f -> "光线很弱 ${lux.toInt()} lx"
+                                                lux != null -> "${lux.toInt()} lx" + if (lux >= state.thresholdLux) "，亮度够了" else "，亮度还差一点"
+                                                entry.timedOut -> "没读到，${entry.failReason.ifBlank { "传感器没回音" }}"
+                                                !entry.sensorAvailable -> "没有光线传感器"
+                                                else -> "没读到读数"
                                             }
                                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                                     Text(timeLabel, style = MaterialTheme.typography.titleSmall, color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                                     Text("$sourceLabel · $screenLabel", style = MaterialTheme.typography.labelSmall, color = Muted, fontSize = 12.sp)
                                                 }
-                                                Text(statusLabel, style = MaterialTheme.typography.labelMedium, color = if (statusLabel.contains("达标") && !statusLabel.contains("未达标")) Leaf else Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                                Text(statusLabel, style = MaterialTheme.typography.labelMedium, color = if (statusLabel.contains("亮度够了")) Leaf else Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                             }
                                             if (idx < minOf(9, state.samplingLogs.size - 1)) Box(Modifier.fillMaxWidth().height(1.dp).background(Track))
                                         }
@@ -525,7 +525,7 @@ class MainActivity : ComponentActivity() {
                                         steps = 0,
                                         colors = SliderDefaults.colors(thumbColor = SunAccent, activeTrackColor = SunAccent, inactiveTrackColor = Track)
                                     )
-                                    InfoHint("阈值有什么用？", "阈值只是把连续照度切成达标 / 未达标做标记，不改变有效分钟的分档（250 / 1000）。调高更严格，调低更宽松。")
+                                    InfoHint("阈值有什么用？", "阈值只是给照度划条线做个标记，不改变有效分钟的分档（250 / 1000）。调高更严格，调低更宽松。")
                                 }
                                 SectionLabel("防晒提醒")
                                 SunCard("防晒提醒") {
@@ -550,7 +550,7 @@ class MainActivity : ComponentActivity() {
                                     InfoHint("采样越密越耗电", "5 / 3 分钟比 15 分钟更耗电；息屏时传感器可能读不到，省电模式可能推迟。很短的晒太阳可能被 15 分钟采样漏掉。")
                                     Row(Modifier.fillMaxWidth().heightIn(56.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text("息屏尝试测量", style = MaterialTheme.typography.titleSmall, color = Ink, fontSize = 15.sp)
+                                            Text("息屏时也测一测", style = MaterialTheme.typography.titleSmall, color = Ink, fontSize = 15.sp)
                                             Text("高频采样时息屏短时读取", style = MaterialTheme.typography.labelSmall, color = Muted, fontSize = 12.sp)
                                         }
                                         Switch(
@@ -562,7 +562,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                                 SectionLabel("高级设置")
-                                SunCard(if (expandedAdvanced) "备用云端同步（无 GMS）" else "高级设置：云端同步", action = {
+                                SunCard(if (expandedAdvanced) "备用云同步" else "高级设置：云端同步", action = {
                                     TextButton(onClick = { expandedAdvanced = !expandedAdvanced }) { Text(if (expandedAdvanced) "收起" else "展开") }
                                 }) {
                                     if (expandedAdvanced) {
@@ -572,8 +572,8 @@ class MainActivity : ComponentActivity() {
                                             try {
                                                 CloudSyncClient.configure(this@MainActivity, cloudUrl, cloudToken)
                                                 cloudToken = ""
-                                                cloudMessage = "已保存"
-                                            } catch (e: Exception) { cloudMessage = e.message ?: "配置无效" }
+                                                cloudMessage = "存好了"
+                                            } catch (e: Exception) { cloudMessage = e.message ?: "配置不太对，看看地址和口令" }
                                         }, colors = ButtonDefaults.buttonColors(containerColor = SunAccent)) { Text("保存云配置") }
                                         Text(cloudMessage, style = MaterialTheme.typography.bodySmall, color = Muted)
                                     }
@@ -603,8 +603,8 @@ class MainActivity : ComponentActivity() {
                             Text("实时测光", style = MaterialTheme.typography.titleLarge, color = Ink, fontWeight = FontWeight.Bold)
                             Button(enabled = !isMeasuring, onClick = {
                                 isMeasuring = true
-                                phoneLuxResult = "本机测光中…"
-                                watchSampleResult = "正在请求手表…"
+                                phoneLuxResult = "手机正在测…"
+                                watchSampleResult = "正在叫手表来测…"
                                 val local = scope.async {
                                     try { MobileLightSampler.sampleOnce(this@MainActivity) }
                                     catch (_: Exception) { PhoneLightSample(null, sensorAvailable = true, timedOut = true) }
@@ -613,25 +613,26 @@ class MainActivity : ComponentActivity() {
                                 scope.launch {
                                     val phone = local.await()
                                     phoneLuxResult = when {
-                                        !phone.sensorAvailable -> "本机无光线传感器"
-                                        phone.lux == null -> "本机无有效读数"
+                                        !phone.sensorAvailable -> "这台手机没有光线传感器"
+                                        phone.lux == null -> "手机没读到读数"
+                                        phone.lux < 250f -> "光线很弱 ${phone.lux.toInt()} lx"
                                         else -> "${phone.lux.toInt()} lx"
                                     }
                                     watchSampleResult = remote.await()
                                     isMeasuring = false
                                 }
-                            }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = SunAccent)) { Text(if (isMeasuring) "检测中…" else "立即检测") }
+                            }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = SunAccent)) { Text(if (isMeasuring) "正在测…" else "立即检测") }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Surface(Modifier.weight(1f), shape = RoundedCornerShape(20.dp), color = CanvasColor) {
                                     Column(Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text("手表实时", style = MaterialTheme.typography.labelSmall, color = Muted, fontSize = 12.sp)
-                                        Text(watchSampleResult.ifBlank { "待检测" }, style = MaterialTheme.typography.titleSmall, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                                        Text(watchSampleResult.ifBlank { "还没测" }, style = MaterialTheme.typography.titleSmall, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
                                     }
                                 }
                                 Surface(Modifier.weight(1f), shape = RoundedCornerShape(20.dp), color = CanvasColor) {
                                     Column(Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text("手机对照", style = MaterialTheme.typography.labelSmall, color = Muted, fontSize = 12.sp)
-                                        Text(phoneLuxResult.ifBlank { "待检测" }, style = MaterialTheme.typography.titleSmall, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                                        Text(phoneLuxResult.ifBlank { "还没测" }, style = MaterialTheme.typography.titleSmall, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
                                     }
                                 }
                             }
@@ -644,13 +645,13 @@ class MainActivity : ComponentActivity() {
     }
     private suspend fun requestWatchSample(context: android.content.Context): String {
         if (GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) != ConnectionResult.SUCCESS) {
-            return "无 GMS，手表测光（手机触发）不可用；手机读数仍保留"
+            return "触发手表测光需要 Google 服务，现在用不了，手机读数不受影响"
         }
         val beforeLuxAt = SunlightStore.read(context).luxAt
         return try {
             withTimeout(5_000L) {
                 val nodes = Wearable.getNodeClient(context).connectedNodes.awaitCompat()
-                if (nodes.isEmpty()) return@withTimeout "手表未连接；手机读数仍可查看"
+                if (nodes.isEmpty()) return@withTimeout "手表没连上，手机读数不受影响"
                 val channel = Channel<SunState>(Channel.CONFLATED)
                 val receiver = object : BroadcastReceiver() {
                     override fun onReceive(c: android.content.Context?, intent: Intent?) {
@@ -664,19 +665,19 @@ class MainActivity : ComponentActivity() {
                     for (node in nodes) {
                         val delivered = Wearable.getMessageClient(context)
                             .sendMessage(node.id, "/sunlight/sample_now", byteArrayOf()).awaitCompat()
-                        if (delivered <= 0) return@withTimeout "手表未接收测光请求；手机读数仍可查看"
+                        if (delivered <= 0) return@withTimeout "手表没收到这次请求，手机读数不受影响"
                     }
                     val sample = channel.receive()
-                    "手表已测得 ${sample.latestLux.toInt()} lx"
+                    if (sample.latestLux < 250f) "手表刚测到 ${sample.latestLux.toInt()} lx，光线很弱" else "手表刚测到 ${sample.latestLux.toInt()} lx"
                 } finally {
                     context.unregisterReceiver(receiver)
                     channel.close()
                 }
             }
         } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
-            "手表检测超时（5 秒）；手机读数仍可查看"
+            "手表 5 秒没回音，手机读数不受影响"
         } catch (_: Exception) {
-            "手表检测未完成；请确认已连接 Wear OS"
+            "手表这边没能测成，看看手表有没有连上"
         }
     }
 
@@ -684,11 +685,11 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             try {
                 val location = WeatherWorker.resolveLocation(this@MainActivity)
-                    ?: throw IllegalStateException("暂时无法定位；请开启定位后重试")
+                    ?: throw IllegalStateException("现在定位不到，打开定位再试一次")
                 WeatherWorker.fetchAndSave(this@MainActivity, location.latitude, location.longitude)
-                onResult("天气已更新")
+                onResult("天气刷新好了")
             } catch (e: Exception) {
-                onResult(e.message ?: "天气更新失败，请检查定位与网络")
+                onResult(e.message ?: "天气没刷成，看看定位和网络")
             }
         }
     }
@@ -775,7 +776,7 @@ private fun parseDayMinutes(value: String?): Int? {
 private data class UvLevel(val text: String, val bg: Color, val fg: Color)
 
 private fun uvLevel(uvi: Double?): UvLevel = when {
-    uvi == null -> UvLevel("暂无预报UV数据，点击刷新天气获取", Color(0xFFF0EEE9), Color(0xFF6F655B))
+    uvi == null -> UvLevel("预报 UV 还没来，点刷新拉一下", Color(0xFFF0EEE9), Color(0xFF6F655B))
     uvi < 3.0 -> UvLevel("预报UV较低 · 适合户外活动", Color(0xFFE3F2E6), Color(0xFF2E7D4F))
     uvi < 6.0 -> UvLevel("预报UV中等 · 长时间户外建议适当遮阳", Color(0xFFFEF3C7), Color(0xFF92400E))
     uvi < 8.0 -> UvLevel("预报UV偏高 · 出门建议涂防晒、戴帽或墨镜", Color(0xFFFFE3C2), Color(0xFF9A3412))

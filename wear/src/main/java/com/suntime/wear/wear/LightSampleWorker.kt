@@ -107,10 +107,10 @@ internal object SampleRunner {
             prefs.edit().putString(key, today).apply()
         }
         if (secs >= goalSec && prefs.getString("notified_goal_day", null) != today) {
-            once("notified_goal_day", 18, "有效日光达目标", "今天有效日光 ${secs/60} / ${state.goalMinutes} 分钟 · ${state.modeLabel}")
+            once("notified_goal_day", 18, "今天的光攒够了", "已经攒了 ${secs/60} 分钟，${state.modeLabel}")
         }
         if (secs >= goalSec * 2 && eligible && lux >= EffectiveDaylight.BRIGHT_LUX && prefs.getString("notified_overdo_day", null) != today) {
-            once("notified_overdo_day", 20, "别晒过头啦，注意遮阳补水", "今日有效日光已远超目标，请适当休息")
+            once("notified_overdo_day", 20, "别晒过头啦，注意遮阳补水", "今天的光已经多多了，歇一会儿吧")
         }
     }
 
@@ -128,7 +128,7 @@ class GoalReminderWorker(context: Context, params: WorkerParameters) : Coroutine
             val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel("sunlight_goal", "日照目标", NotificationManager.IMPORTANCE_DEFAULT))
             nm.notify(17, NotificationCompat.Builder(applicationContext, "sunlight_goal").setSmallIcon(android.R.drawable.ic_dialog_info)
-                .setContentTitle("今天的有效日光还差一点").setContentText("${s.effectiveDaylightSeconds/60} / ${s.goalMinutes} 分钟 · ${s.modeLabel}")
+                .setContentTitle("今天的有效日光还差一点").setContentText("已经攒了 ${s.effectiveDaylightSeconds/60} 分钟，还差 ${s.goalMinutes - (s.effectiveDaylightSeconds / 60).toInt()} 分钟到目标")
                 .setAutoCancel(true).build())
             prefs.edit().putString("notified_goal_reminder_day", today).apply()
         }

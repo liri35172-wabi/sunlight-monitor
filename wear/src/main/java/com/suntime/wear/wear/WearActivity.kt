@@ -106,7 +106,7 @@ class WearActivity : ComponentActivity() {
             var state by remember { mutableStateOf(SunlightStore.read(this)) }
             var cloudUrl by remember { mutableStateOf(CloudSyncClient.configuredBaseUrl(this) ?: "") }
             var cloudToken by remember { mutableStateOf("") }
-            var cloudMessage by remember { mutableStateOf(if (CloudSyncClient.isConfigured(this)) "云配置已保存在手表" else "未配置云同步") }
+            var cloudMessage by remember { mutableStateOf(if (CloudSyncClient.isConfigured(this)) "存好了" else "还没配云同步") }
             var syncMessage by remember { mutableStateOf("") }
             var isSampling by remember { mutableStateOf(false) }
             var sampleMessage by remember { mutableStateOf("") }
@@ -181,7 +181,7 @@ class WearActivity : ComponentActivity() {
                                     }
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         Text("${(progress * 100).toInt()}%", color = WatchWhite, style = MaterialTheme.typography.titleLarge)
-                                        if (reached) Text("已达标", color = WatchSunGreen, style = MaterialTheme.typography.labelSmall)
+                                        if (reached) Text("今天达成了", color = WatchSunGreen, style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
                                 Text("有效日光 $effectiveMin / ${state.goalMinutes} 分钟", color = WatchWhite, style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), modifier = Modifier.padding(top = 12.dp), textAlign = TextAlign.Center)
@@ -192,7 +192,7 @@ class WearActivity : ComponentActivity() {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(enabled = !isSampling, onClick = {
                                     isSampling = true
-                                    sampleMessage = "请移开手指，1 秒后检测…"
+                                    sampleMessage = "手放平，1 秒后开始测…"
                                     scope.launch {
                                         delay(1_000L)
                                         val result = try { LightSampler.sampleOnce(this@WearActivity, publishAndRefresh = false) }
@@ -201,15 +201,15 @@ class WearActivity : ComponentActivity() {
                                         // Manual readings credit like automatic ones (interval-capped) and publish once.
                                         SampleRunner.creditSample(this@WearActivity, result, SunlightStore.read(this@WearActivity).samplingIntervalMinutes)
                                         sampleMessage = when {
-                                            !result.sensorAvailable -> "没有光线传感器"
-                                            result.lux == null -> "没有有效读数（${result.failReason.ifBlank { "2.5 秒超时" }}）"
-                                            result.lux < 250f -> "${result.lux.toInt()} lx · 过暗 · ${when (result.worn) { true -> "已佩戴"; false -> "未佩戴"; null -> "佩戴未知" }}"
-                                            else -> "${result.lux.toInt()} lx · ${if (result.lux >= state.thresholdLux) "达标" else "未达标"} · ${when (result.worn) { true -> "已佩戴"; false -> "未佩戴"; null -> "佩戴未知" }}"
+                                            !result.sensorAvailable -> "这块表没有光线传感器"
+                                            result.lux == null -> "没读到读数，传感器可能被挡住了或在息屏"
+                                            result.lux < 250f -> "现在光线很弱，刚测到 ${result.lux.toInt()} lx，这会儿先不计时间" + if (result.worn == false) "，手表没戴着" else ""
+                                            else -> "刚测到 ${result.lux.toInt()} lx" + if (result.lux >= state.thresholdLux) "，亮度够了" else "，亮度还差一点" + if (result.worn == false) "，手表没戴着" else ""
                                         }
                                         state = SunlightStore.read(this@WearActivity)
                                         isSampling = false
                                     }
-                                }) { Text(if (isSampling) "检测中…" else "立即检测") }
+                                }) { Text(if (isSampling) "正在测…" else "立即检测") }
                                 if (sampleMessage.isNotBlank()) Text(sampleMessage, color = WatchMuted, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
                                 OutlinedButton(onClick = { showSettings = true }) { Text("设置") }
                             }
@@ -231,7 +231,7 @@ class WearActivity : ComponentActivity() {
                                 Text("切换即设为该预设；之后可用加减微调（模式保持）。", color = WatchMutedDark, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                             }
                             WatchSection("光照阈值") {
-                                Text("超过 ${state.thresholdLux} lx 记时间", color = WatchWhite, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                                Text("光线亮过 ${state.thresholdLux} lx 才记时间", color = WatchWhite, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                                 WatchFullButton("阈值减少 100", onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(thresholdLux = (it.thresholdLux - 100).coerceAtLeast(300)) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } })
                                 WatchFullButton("阈值增加 100", onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(thresholdLux = (it.thresholdLux + 100).coerceAtMost(20000)) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } })
                             }
@@ -248,8 +248,8 @@ class WearActivity : ComponentActivity() {
                             }
                             WatchSection("最近采样记录") {
                                 val latest = sampleLog.firstOrNull()
-                                Text(latest?.displayText() ?: "暂无采样记录", color = WatchMuted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth())
-                                Text("详细记录请在手机查看", color = WatchMutedDark, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth())
+                                Text(latest?.displayText() ?: "还没记录", color = WatchMuted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth())
+                                Text("详细记录在手机上看", color = WatchMutedDark, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth())
                             }
                             WatchSection("备用云端同步") {
                                 WatchFullButton(if (expandedCloud) "收起云同步设置" else "展开云同步设置", onClick = { expandedCloud = !expandedCloud })
@@ -264,7 +264,7 @@ class WearActivity : ComponentActivity() {
                                             CloudSyncClient.configure(this@WearActivity, cloudUrl, cloudToken)
                                             cloudToken = ""
                                             cloudMessage = "已加密保存在手表；尚未测试连接。"
-                                        } catch (e: Exception) { cloudMessage = e.message ?: "配置无效" }
+                                        } catch (e: Exception) { cloudMessage = e.message ?: "配置不太对，看看地址和口令" }
                                     })
                                     WatchFullButton("立即同步", onClick = {
                                         syncMessage = "正在同步…"

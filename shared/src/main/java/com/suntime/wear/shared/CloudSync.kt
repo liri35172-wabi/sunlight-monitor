@@ -27,7 +27,7 @@ object CloudSyncClient {
         val normalized = baseUrl.trim().trimEnd('/')
         val uri = java.net.URI(normalized)
         require(uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()) {
-            "请输入有效的 HTTPS 服务根地址"
+            "地址填得不太对，要是 https 开头的服务地址"
         }
         require(uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null) {
             "服务地址不能包含账号、查询参数或片段"
@@ -192,26 +192,26 @@ object SunlightSyncRouter {
     /** Explicitly syncs over the available route and reports completion to the screen. */
     fun syncNow(context: Context, state: SunState, source: StateSource, onComplete: (Boolean, String) -> Unit) {
         if (!hasGms(context)) {
-            if (!CloudSyncClient.isConfigured(context)) { onComplete(false, "当前没有可用的 Wear Data Layer 或云同步配置") ; return }
+            if (!CloudSyncClient.isConfigured(context)) { onComplete(false, "现在没有可用的同步通道") ; return }
             CloudSyncClient.sync(context, state, source) { ok ->
-                onComplete(ok, if (ok) "云同步成功" else "同步失败；检查 HTTPS 服务、地址、token 和网络")
+                onComplete(ok, if (ok) "同步好了" else "同步没成，看看服务地址、口令还有网络")
             }
             return
         }
         try {
             SunlightSync.publish(context, state)
-                .addOnSuccessListener { onComplete(true, "已通过 Wear Data Layer 发起同步") }
+                .addOnSuccessListener { onComplete(true, "已经开始同步了") }
                 .addOnFailureListener { error ->
                     Log.w("SunlightSync", "Data Layer sync failed", error)
                     if (CloudSyncClient.isConfigured(context)) CloudSyncClient.sync(context, state, source) { ok ->
-                        onComplete(ok, if (ok) "Data Layer 不可用，云同步成功" else "蓝牙/云同步都未完成")
-                    } else onComplete(false, "Wear Data Layer 同步失败；请确认手表已配对")
+                        onComplete(ok, if (ok) "蓝牙同步没空，云端同步好了" else "两边都没同步成")
+                    } else onComplete(false, "手表没连上，先看看配对")
                 }
         } catch (e: Exception) {
             Log.w("SunlightSync", "Data Layer sync unavailable", e)
             if (CloudSyncClient.isConfigured(context)) CloudSyncClient.sync(context, state, source) { ok ->
-                onComplete(ok, if (ok) "Data Layer 不可用，云同步成功" else "蓝牙/云同步都未完成")
-            } else onComplete(false, "Wear Data Layer 同步失败；请确认手表已配对")
+                onComplete(ok, if (ok) "蓝牙同步没空，云端同步好了" else "两边都没同步成")
+            } else onComplete(false, "手表没连上，先看看配对")
         }
     }
 }

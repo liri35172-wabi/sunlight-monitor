@@ -19,10 +19,11 @@ internal fun SamplingLogEntry.displayText(): String {
     val screen = if (interactive) "亮屏" else "息屏"
     val luxValue = lux
     val result = when {
+        luxValue != null && luxValue < 250f -> "光线很弱 ${luxValue.toInt()} lx"
         luxValue != null -> "${luxValue.toInt()} lx"
-        timedOut -> "超时·${failReason.ifBlank { "传感器无回调" }}"
-        !sensorAvailable -> "无传感器"
-        else -> failReason.ifBlank { "无读数" }
+        timedOut -> "没读到，${failReason.ifBlank { "传感器没回音" }}"
+        !sensorAvailable -> "没有光线传感器"
+        else -> "没读到读数"
     }
     return "$time $source·$screen $result"
 }

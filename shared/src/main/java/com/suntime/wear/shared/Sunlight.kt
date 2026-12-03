@@ -157,7 +157,7 @@ object ForecastUvPolicy {
     fun forecastTitle(uvi: Double, weatherAt: Long): String {
         val time = java.time.Instant.ofEpochMilli(weatherAt).atZone(java.time.ZoneId.systemDefault())
         val hhmm = String.format(java.util.Locale.US, "%02d:%02d", time.hour, time.minute)
-        return "预报UV偏高（${String.format(java.util.Locale.US, "%.1f", uvi)}，$hhmm 更新），出门记得防晒"
+        return "预报UV偏高（${String.format(java.util.Locale.US, "%.1f", uvi)}，${hhmm} 的预报），出门带上防晒"
     }
 }
 

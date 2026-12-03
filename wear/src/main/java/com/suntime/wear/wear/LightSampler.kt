@@ -38,7 +38,7 @@ object LightSampler {
         try {
             val manager = app.getSystemService(Context.SENSOR_SERVICE) as SensorManager
             val light = manager.getDefaultSensor(Sensor.TYPE_LIGHT)
-                ?: return LightSampleResult(null, null, sensorAvailable = false, failReason = "无光感传感器")
+                ?: return LightSampleResult(null, null, sensorAvailable = false, failReason = "这块表没有光线传感器")
             val offBody = manager.getDefaultSensor(Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT)
             val measured = withTimeoutOrNull(SAMPLE_TIMEOUT_MS) {
                 suspendCancellableCoroutine<Pair<Float, Boolean?>?> { continuation ->
@@ -90,7 +90,7 @@ object LightSampler {
                     manager.registerListener(listener, light, SensorManager.SENSOR_DELAY_FASTEST, handler)
                 }
             }
-            if (measured == null) return LightSampleResult(null, null, sensorAvailable = true, timedOut = true, failReason = "2.5秒无回调")
+            if (measured == null) return LightSampleResult(null, null, sensorAvailable = true, timedOut = true, failReason = "传感器没回音")
             val (lux, worn) = measured
             // Force luxAt forward for every valid reading, even when lux is unchanged,
             // so the phone can tell a fresh return from the previous value.
