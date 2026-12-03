@@ -17,6 +17,54 @@ PATH = "/v1/sunlight/state"
 MAX_BODY = 16 * 1024
 
 
+def merge_sampling_logs(local: list, incoming: list) -> list:
+    """Union by timestamp (incoming wins), newest first, capped at 20."""
+    by_time = {}
+    for entry in list(local) + list(incoming):
+        if isinstance(entry, dict) and isinstance(entry.get("timestamp"), int):
+            by_time[entry["timestamp"]] = entry
+    return sorted(by_time.values(), key=lambda e: e["timestamp"], reverse=True)[:20]
+
+
+def parse_sampling_logs(value: object) -> list:
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise ValueError("samplingLogs must be an array")
+    logs = []
+    for item in value[:20]:
+        if not isinstance(item, dict):
+            raise ValueError("samplingLogs entries must be objects")
+        timestamp = item.get("timestamp")
+        if isinstance(timestamp, bool) or not isinstance(timestamp, int) or timestamp <= 0:
+            raise ValueError("samplingLogs timestamp must be a positive integer")
+        source = item.get("source", "自动")
+        if not isinstance(source, str) or not source or len(source) > 20:
+            raise ValueError("samplingLogs source must be a short string")
+        for flag in ("interactive", "timedOut", "sensorAvailable"):
+            if flag in item and not isinstance(item[flag], bool):
+                raise ValueError(f"samplingLogs {flag} must be boolean")
+        lux = item.get("lux")
+        if lux is not None:
+            if isinstance(lux, bool) or not isinstance(lux, (int, float)):
+                raise ValueError("samplingLogs lux must be a number or null")
+            try:
+                lux = float(lux)
+            except (OverflowError, ValueError):
+                raise ValueError("samplingLogs lux must be finite") from None
+            if not math.isfinite(lux) or lux < 0:
+                raise ValueError("samplingLogs lux must be finite")
+        logs.append({
+            "timestamp": timestamp,
+            "source": source,
+            "interactive": bool(item.get("interactive", False)),
+            "lux": lux,
+            "timedOut": bool(item.get("timedOut", False)),
+            "sensorAvailable": bool(item.get("sensorAvailable", True)),
+        })
+    return merge_sampling_logs([], logs)
+
+
 def validate_state(value: object) -> dict:
     if not isinstance(value, dict):
         raise ValueError("JSON body must be an object")
@@ -66,6 +114,7 @@ def validate_state(value: object) -> dict:
     uv_reminder = value.get("uvReminderEnabled", True)
     if not isinstance(uv_reminder, bool):
         raise ValueError("uvReminderEnabled must be boolean")
+    sampling_logs = parse_sampling_logs(value.get("samplingLogs", []))
     return {
         "day": day.isoformat(),
         "sunlightSeconds": integer("sunlightSeconds"),
@@ -83,6 +132,7 @@ def validate_state(value: object) -> dict:
         "samplingIntervalMinutes": sample_interval,
         "screenOffWakeEnabled": screen_off_wake,
         "uvReminderEnabled": uv_reminder,
+        "samplingLogs": sampling_logs,
     }
 
 
@@ -128,6 +178,7 @@ def merge_state(existing: dict | None, incoming: dict, source: str = "CLOUD") ->
         result["screenOffWakeEnabled"] = incoming["screenOffWakeEnabled"]
         result["uvReminderEnabled"] = incoming["uvReminderEnabled"]
         result["settingsAt"] = incoming["settingsAt"]
+    result["samplingLogs"] = merge_sampling_logs(existing["samplingLogs"], incoming["samplingLogs"])
     result["sunlightAt"] = max(existing["sunlightAt"], incoming["sunlightAt"])
     result["updatedAt"] = max(existing["updatedAt"], incoming["updatedAt"])
     return result

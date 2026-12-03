@@ -78,6 +78,58 @@ object SamplingDaylight {
 
 enum class StateSource { WATCH, MOBILE, CLOUD }
 
+/** One watch sampling attempt, synced to the phone for history viewing. */
+data class SamplingLogEntry(
+    val timestamp: Long,
+    val source: String,
+    val interactive: Boolean,
+    val lux: Float?,
+    val timedOut: Boolean,
+    val sensorAvailable: Boolean
+)
+
+/**
+ * Union of sampling logs by timestamp (incoming wins on a duplicate),
+ * newest first, capped. Duplicate timestamps are the same attempt
+ * delivered over two transports, so they must never double-count.
+ */
+fun mergeSamplingLogs(local: List<SamplingLogEntry>, incoming: List<SamplingLogEntry>, cap: Int = 20): List<SamplingLogEntry> {
+    val byTime = linkedMapOf<Long, SamplingLogEntry>()
+    local.forEach { byTime[it.timestamp] = it }
+    incoming.forEach { byTime[it.timestamp] = it }
+    return byTime.values.sortedByDescending { it.timestamp }.take(cap)
+}
+
+fun encodeSamplingLogs(logs: List<SamplingLogEntry>): String {
+    val json = JSONArray()
+    logs.forEach { value ->
+        json.put(JSONObject().put("timestamp", value.timestamp).put("source", value.source)
+            .put("interactive", value.interactive).put("lux", value.lux ?: JSONObject.NULL)
+            .put("timedOut", value.timedOut).put("sensorAvailable", value.sensorAvailable))
+    }
+    return json.toString()
+}
+
+fun decodeSamplingLogs(raw: String?): List<SamplingLogEntry> {
+    if (raw.isNullOrBlank()) return emptyList()
+    return runCatching {
+        val json = JSONArray(raw)
+        (0 until json.length()).mapNotNull { index ->
+            val item = json.optJSONObject(index) ?: return@mapNotNull null
+            val timestamp = item.optLong("timestamp")
+            if (timestamp <= 0L) return@mapNotNull null
+            SamplingLogEntry(
+                timestamp = timestamp,
+                source = item.optString("source", "自动").ifBlank { "自动" },
+                interactive = item.optBoolean("interactive"),
+                lux = if (item.isNull("lux")) null else item.optDouble("lux").toFloat(),
+                timedOut = item.optBoolean("timedOut"),
+                sensorAvailable = item.optBoolean("sensorAvailable", true)
+            )
+        }
+    }.getOrDefault(emptyList())
+}
+
 /** Collapses legacy duplicate days, keeping the highest recorded total and latest 30 dates. */
 fun deduplicateHistory(entries: List<Pair<String, Long>>): List<Pair<String, Long>> = entries
     .filter { it.first.isNotBlank() }
@@ -103,7 +155,9 @@ data class SunState(
     /** 15=standard WorkManager, 5/3=experimental AlarmManager interval. */
     val samplingIntervalMinutes: Int = 15,
     val screenOffWakeEnabled: Boolean = false,
-    val uvReminderEnabled: Boolean = true
+    val uvReminderEnabled: Boolean = true,
+    /** Recent watch sampling attempts, newest first; rides state sync so the phone can show history. */
+    val samplingLogs: List<SamplingLogEntry> = emptyList()
 )
 
 /**
@@ -130,6 +184,7 @@ fun mergeSunStates(local: SunState, incoming: SunState, source: StateSource): Su
         val acceptIncomingLight = incomingIsNewerDay && source == StateSource.WATCH && rLuxAt >= lLuxAt
         val chooseSettings = rSettingsAt > lSettingsAt
         return chosenDayState.copy(
+            samplingLogs = mergeSamplingLogs(local.samplingLogs, incoming.samplingLogs),
             latestLux = if (acceptIncomingLight) incoming.latestLux else local.latestLux,
             luxAt = if (acceptIncomingLight) rLuxAt else lLuxAt,
             uvi = if (acceptIncomingWeather) incoming.uvi else local.uvi,
@@ -155,6 +210,7 @@ fun mergeSunStates(local: SunState, incoming: SunState, source: StateSource): Su
     val chooseSettings = rSettingsAt > lSettingsAt
     val chosenSeconds = maxOf(local.sunlightSeconds, incoming.sunlightSeconds)
     return local.copy(
+        samplingLogs = mergeSamplingLogs(local.samplingLogs, incoming.samplingLogs),
         sunlightSeconds = chosenSeconds,
         sunlightAt = if (incoming.sunlightSeconds > local.sunlightSeconds) rSunAt else maxOf(lSunAt, rSunAt),
         latestLux = if (chooseLux) incoming.latestLux else local.latestLux,
@@ -262,7 +318,8 @@ object SunlightStore {
             weatherAt = p.getLong("weather_at", updated), settingsAt = p.getLong("settings_at", updated),
             samplingIntervalMinutes = p.getInt("sampling_interval_minutes", 15),
             screenOffWakeEnabled = p.getBoolean("screen_off_wake", false),
-            uvReminderEnabled = p.getBoolean("uv_reminder_enabled", true)
+            uvReminderEnabled = p.getBoolean("uv_reminder_enabled", true),
+            samplingLogs = decodeSamplingLogs(p.getString("sampling_logs", null))
         )
     }
 
@@ -277,6 +334,7 @@ object SunlightStore {
                 putInt("sampling_interval_minutes", state.samplingIntervalMinutes)
                 putBoolean("screen_off_wake", state.screenOffWakeEnabled)
                 putBoolean("uv_reminder_enabled", state.uvReminderEnabled)
+                putString("sampling_logs", encodeSamplingLogs(state.samplingLogs))
             }.apply()
     }
 
@@ -313,6 +371,19 @@ object SunlightStore {
         }
     }
 
+    /** Merge sampling-log entries delivered over the dedicated log path, without touching sunlight/settings. */
+    fun mergeSamplingLogEntries(context: Context, incoming: List<SamplingLogEntry>): SunState = synchronized(lock) {
+        if (incoming.isEmpty()) return@synchronized read(context)
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val local = read(context)
+        val mergedLogs = mergeSamplingLogs(local.samplingLogs, incoming)
+        if (mergedLogs == local.samplingLogs) return@synchronized local
+        val merged = local.copy(samplingLogs = mergedLogs, updatedAt = System.currentTimeMillis())
+        persist(p, merged)
+        notifyViews(context)
+        merged
+    }
+
     fun addSample(context: Context, lux: Float, seconds: Long, eligible: Boolean): SunState =
         update(context) { old -> old.copy(latestLux = lux,
             sunlightSeconds = old.sunlightSeconds + if (eligible && lux >= old.thresholdLux) seconds.coerceIn(0, SunlightMath.maxCreditSeconds(old.samplingIntervalMinutes)) else 0) }
@@ -323,6 +394,7 @@ object SunlightStore {
         putLong("sunlightAt", s.sunlightAt); putLong("luxAt", s.luxAt)
         putLong("weatherAt", s.weatherAt); putLong("settingsAt", s.settingsAt)
         putInt("samplingIntervalMinutes", s.samplingIntervalMinutes); putBoolean("screenOffWakeEnabled", s.screenOffWakeEnabled); putBoolean("uvReminderEnabled", s.uvReminderEnabled)
+        putString("samplingLogsJson", encodeSamplingLogs(s.samplingLogs))
         s.uvi?.let { putDouble("uvi", it) }; s.sunrise?.let { putString("sunrise", it) }; s.sunset?.let { putString("sunset", it) }
     }
 
@@ -335,15 +407,25 @@ object SunlightStore {
         settingsAt = m.getLong("settingsAt", m.getLong("updated")),
         samplingIntervalMinutes = m.getInt("samplingIntervalMinutes", 15),
         screenOffWakeEnabled = m.getBoolean("screenOffWakeEnabled", false),
-        uvReminderEnabled = m.getBoolean("uvReminderEnabled", true)
+        uvReminderEnabled = m.getBoolean("uvReminderEnabled", true),
+        samplingLogs = if (m.containsKey("samplingLogsJson")) decodeSamplingLogs(m.getString("samplingLogsJson")) else emptyList()
     )
 }
 
 /** Data Layer works when both devices have Google Play services and are paired. */
 object SunlightSync {
     const val PATH = "/sunlight/state"
+    const val SAMPLING_LOG_PATH = "/sunlight/sampling_log"
     fun publish(context: Context, state: SunState): com.google.android.gms.tasks.Task<com.google.android.gms.wearable.DataItem> {
         val req = PutDataMapRequest.create(PATH).apply { dataMap.putAll(SunlightStore.toMap(state)) }.asPutDataRequest().setUrgent()
+        return Wearable.getDataClient(context).putDataItem(req)
+    }
+    /** Dedicated log path so a fresh batch of records reaches the phone even when the state payload is unchanged. */
+    fun publishSamplingLog(context: Context, logs: List<SamplingLogEntry>): com.google.android.gms.tasks.Task<com.google.android.gms.wearable.DataItem> {
+        val req = PutDataMapRequest.create(SAMPLING_LOG_PATH).apply {
+            dataMap.putString("logsJson", encodeSamplingLogs(logs))
+            dataMap.putLong("updated", System.currentTimeMillis())
+        }.asPutDataRequest().setUrgent()
         return Wearable.getDataClient(context).putDataItem(req)
     }
 }

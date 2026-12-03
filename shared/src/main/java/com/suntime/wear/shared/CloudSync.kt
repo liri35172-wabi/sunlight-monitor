@@ -11,6 +11,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.common.ConnectionResult
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -132,6 +133,13 @@ object CloudSyncClient {
         put("sunrise", s.sunrise); put("sunset", s.sunset); put("updatedAt", s.updatedAt)
         put("sunlightAt", s.sunlightAt); put("luxAt", s.luxAt); put("weatherAt", s.weatherAt); put("settingsAt", s.settingsAt)
         put("samplingIntervalMinutes", s.samplingIntervalMinutes); put("screenOffWakeEnabled", s.screenOffWakeEnabled); put("uvReminderEnabled", s.uvReminderEnabled)
+        val logs = JSONArray()
+        s.samplingLogs.forEach { value ->
+            logs.put(JSONObject().put("timestamp", value.timestamp).put("source", value.source)
+                .put("interactive", value.interactive).put("lux", value.lux ?: JSONObject.NULL)
+                .put("timedOut", value.timedOut).put("sensorAvailable", value.sensorAvailable))
+        }
+        put("samplingLogs", logs)
         put("source", source.name)
     }.toString()
 
@@ -147,7 +155,8 @@ object CloudSyncClient {
         settingsAt = o.optLong("settingsAt", o.optLong("updatedAt")),
         samplingIntervalMinutes = o.optInt("samplingIntervalMinutes", 15),
         screenOffWakeEnabled = o.optBoolean("screenOffWakeEnabled", false),
-        uvReminderEnabled = o.optBoolean("uvReminderEnabled", true)
+        uvReminderEnabled = o.optBoolean("uvReminderEnabled", true),
+        samplingLogs = decodeSamplingLogs(if (o.has("samplingLogs")) o.optJSONArray("samplingLogs")?.toString() else null)
     )
 }
 

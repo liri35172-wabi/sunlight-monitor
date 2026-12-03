@@ -104,6 +104,26 @@ class SunlightMathTest {
         assertEquals(0, SunlightMath.weightedAttainmentPercent(0, 30, 5.0))
     }
 
+    @Test fun samplingLogsMergeByTimestampNewestFirstAndCapped() {
+        fun entry(ts: Long, lux: Float?) = SamplingLogEntry(ts, "自动", true, lux, false, true)
+        val local = listOf(entry(100, 50f), entry(200, 100f))
+        val incoming = listOf(entry(200, 999f), entry(300, 300f))
+        val merged = mergeSamplingLogs(local, incoming)
+        assertEquals(listOf(300L, 200L, 100L), merged.map { it.timestamp })
+        assertEquals(999f, merged[1].lux!!)
+        val many = (1..30).map { entry(it.toLong(), 1f) }
+        assertEquals(20, mergeSamplingLogs(emptyList(), many).size)
+        assertEquals(emptyList<SamplingLogEntry>(), mergeSamplingLogs(emptyList(), emptyList()))
+    }
+
+    @Test fun samplingLogsMergeAcrossSourcesWithoutLosingSunlightMonotonicity() {
+        val local = SunState(day="2026-12-01", sunlightSeconds=900, samplingLogs=listOf(SamplingLogEntry(100, "自动", true, 2000f, false, true)))
+        val incoming = SunState(day="2026-12-01", sunlightSeconds=0, samplingLogs=listOf(SamplingLogEntry(200, "自动", false, 300f, false, true)))
+        val merged = mergeSunStates(local, incoming, StateSource.WATCH)
+        assertEquals(900L, merged.sunlightSeconds)
+        assertEquals(listOf(200L, 100L), merged.samplingLogs.map { it.timestamp })
+    }
+
     @Test fun duplicateHistoryDaysCollapseToMaximumAndKeepNewestThirty() {
         val dates = (0..30).map { java.time.LocalDate.of(2026, 10, 1).plusDays(it.toLong()).toString() to it.toLong() }
         val rows = dates + listOf("2026-10-15" to 55L, "2026-10-15" to 40L)

@@ -260,8 +260,13 @@ class WearActivity : ComponentActivity() {
                             item { WatchGroupTitle("最近采样记录") }
                             item {
                                 WatchCard {
-                                    if (sampleLog.isEmpty()) Text("暂无采样记录", color = WatchMutedDark, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
-                                    sampleLog.forEach { entry -> Text(entry.displayText(), color = WatchMuted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall) }
+                                    val latest = sampleLog.firstOrNull()
+                                    if (latest == null) {
+                                        Text("暂无采样记录", color = WatchMutedDark, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
+                                    } else {
+                                        Text(latest.displayText(), color = WatchMuted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    Text("详细记录请在手机查看", color = WatchMutedDark, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
                                 }
                             }
                             item { WatchGroupTitle("备用云端同步") }

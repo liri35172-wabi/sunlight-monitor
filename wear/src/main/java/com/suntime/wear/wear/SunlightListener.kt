@@ -17,6 +17,11 @@ class SunlightListener : WearableListenerService() {
     }
     override fun onDataChanged(events: DataEventBuffer) {
         events.forEach { event ->
+            if (event.type == DataEvent.TYPE_CHANGED && event.dataItem.uri.path == SunlightSync.SAMPLING_LOG_PATH) {
+                val map = DataMapItem.fromDataItem(event.dataItem).dataMap
+                val logs = com.suntime.wear.shared.decodeSamplingLogs(map.getString("logsJson"))
+                if (logs.isNotEmpty()) SunlightStore.mergeSamplingLogEntries(this, logs)
+            }
             if (event.type == DataEvent.TYPE_CHANGED && event.dataItem.uri.path == SunlightSync.PATH) {
                 val before = SunlightStore.read(this)
                 val after = SunlightStore.mergeIncoming(this, SunlightStore.fromMap(DataMapItem.fromDataItem(event.dataItem).dataMap), StateSource.MOBILE)
@@ -27,6 +32,10 @@ class SunlightListener : WearableListenerService() {
 
     override fun onMessageReceived(event: MessageEvent) {
         when (event.path) {
+            SunlightSync.SAMPLING_LOG_PATH -> {
+                val logs = com.suntime.wear.shared.decodeSamplingLogs(DataMap.fromByteArray(event.data).getString("logsJson"))
+                if (logs.isNotEmpty()) SunlightStore.mergeSamplingLogEntries(this, logs)
+            }
             SunlightSync.PATH -> {
                 val before = SunlightStore.read(this)
                 val after = SunlightStore.mergeIncoming(this, SunlightStore.fromMap(DataMap.fromByteArray(event.data)), StateSource.MOBILE)

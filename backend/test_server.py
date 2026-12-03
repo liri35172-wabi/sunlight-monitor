@@ -15,6 +15,7 @@ STATE = {
     "sunrise": "06:20", "sunset": "17:10", "updatedAt": 100,
     "sunlightAt": 80, "luxAt": 90, "weatherAt": 95, "settingsAt": 70,
     "samplingIntervalMinutes": 15, "screenOffWakeEnabled": False, "uvReminderEnabled": True,
+    "samplingLogs": [{"timestamp": 90, "source": "自动", "interactive": True, "lux": 2050.5, "timedOut": False, "sensorAvailable": True}],
 }
 
 
@@ -111,6 +112,29 @@ class RelayTests(unittest.TestCase):
         self.assertEqual((merged["uvi"], merged["sunrise"], merged["sunset"]), (6.1, "06:30", "17:20"))
         self.assertEqual((merged["goalMinutes"], merged["thresholdLux"]), (45, 2000))
         self.assertEqual((merged["samplingIntervalMinutes"], merged["screenOffWakeEnabled"]), (3, True))
+
+    def test_sampling_logs_union_dedups_and_old_payload_defaults_empty(self):
+        old = dict(STATE)
+        del old["samplingLogs"]
+        status, written = self.request("PUT", payload=old)
+        self.assertEqual(status, 200)
+        self.assertEqual(written["samplingLogs"], [])
+        first = dict(STATE, samplingLogs=[
+            {"timestamp": 200, "source": "自动", "interactive": False, "lux": 100.0, "timedOut": False, "sensorAvailable": True},
+            {"timestamp": 100, "source": "自动", "interactive": True, "lux": 50.0, "timedOut": False, "sensorAvailable": True},
+        ])
+        self.request("PUT", payload=first)
+        second = dict(STATE, samplingLogs=[
+            {"timestamp": 200, "source": "远程", "interactive": True, "lux": 999.0, "timedOut": False, "sensorAvailable": True},
+            {"timestamp": 300, "source": "手动", "interactive": True, "lux": 300.0, "timedOut": False, "sensorAvailable": True},
+        ])
+        merged = self.request("PUT", payload=second)[1]
+        stamps = [e["timestamp"] for e in merged["samplingLogs"]]
+        self.assertEqual(stamps, [300, 200, 100])
+        self.assertEqual(merged["samplingLogs"][1]["lux"], 999.0)
+        big = dict(STATE, samplingLogs=[{"timestamp": i, "source": "自动", "interactive": True, "lux": 1.0, "timedOut": False, "sensorAvailable": True} for i in range(1, 31)])
+        merged_big = self.request("PUT", payload=big)[1]
+        self.assertLessEqual(len(merged_big["samplingLogs"]), 20)
 
     def test_day_rollover_replaces_daily_sunlight_without_duplicate_day_keys(self):
         tomorrow = dict(STATE, day="2026-12-02", sunlightSeconds=60, updatedAt=200,
