@@ -34,7 +34,7 @@ class SunlightTileService : TileService() {
             .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
             .addContent(backgroundArc)
         if (fraction > 0f) {
-            ringBuilder.addContent(arc(0xFFF59E0B.toInt(), 360f * fraction))
+            ringBuilder.addContent(arc(0xFF00A862.toInt(), 360f * fraction))
         }
         ringBuilder.addContent(LayoutElementBuilders.Text.Builder().setText("${(fraction * 100).toInt()}%").build())
         val ring = ringBuilder.build()

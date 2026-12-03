@@ -4,15 +4,7 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path android:pathData="M54,18v7" android:strokeColor="#E07A2B" android:strokeWidth="4" android:strokeLineCap="round" />
-    <path android:pathData="M54,83v7" android:strokeColor="#E07A2B" android:strokeWidth="4" android:strokeLineCap="round" />
-    <path android:pathData="M18,54h7" android:strokeColor="#E07A2B" android:strokeWidth="4" android:strokeLineCap="round" />
-    <path android:pathData="M83,54h7" android:strokeColor="#E07A2B" android:strokeWidth="4" android:strokeLineCap="round" />
-    <path android:pathData="M29,29l5,5" android:strokeColor="#E07A2B" android:strokeWidth="4" android:strokeLineCap="round" />
-    <path android:pathData="M74,74l5,5" android:strokeColor="#E07A2B" android:strokeWidth="4" android:strokeLineCap="round" />
-    <path android:pathData="M79,29l-5,5" android:strokeColor="#E07A2B" android:strokeWidth="4" android:strokeLineCap="round" />
-    <path android:pathData="M34,74l-5,5" android:strokeColor="#E07A2B" android:strokeWidth="4" android:strokeLineCap="round" />
-    <path android:pathData="M54,34a20,20 0,1,0 0,40a20,20 0,1,0 0,-40">
-        <gradient android:startX="54" android:startY="34" android:centerX="54" android:centerY="54" android:gradientRadius="26" android:type="radial" android:startColor="#F5B544" android:centerColor="#F59E0B" android:endColor="#E07A2B" />
-    </path>
+    <path android:pathData="M34,58 A20,20 0 0 1 74,58" android:strokeColor="#00A862" android:strokeWidth="4.5" android:strokeLineCap="round" android:fillColor="@android:color/transparent" />
+    <path android:pathData="M26,66 H82" android:strokeColor="#00A862" android:strokeWidth="4.5" android:strokeLineCap="round" android:fillColor="@android:color/transparent" />
+    <path android:pathData="M54,20 V28 M36,28 L41,33 M72,28 L67,33 M22,44 L28,48 M86,44 L80,48" android:strokeColor="#00A862" android:strokeWidth="4.5" android:strokeLineCap="round" android:fillColor="@android:color/transparent" />
 </vector>

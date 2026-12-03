@@ -16,16 +16,19 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material.icons.rounded.WbSunny
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.AccessTime
-import androidx.compose.material.icons.automirrored.rounded.List
-import androidx.compose.material.icons.automirrored.rounded.ShowChart
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.WbSunny
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.AccessTime
+import androidx.compose.material.icons.outlined.QueryStats
+import androidx.compose.material.icons.outlined.Umbrella
+import androidx.compose.material.icons.automirrored.outlined.ShowChart
+import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.Icon
@@ -87,22 +90,15 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 
-private val CanvasColor = Color(0xFFEDF2F7)
-private val Ink = Color(0xFF1A1C1E)
-private val Muted = Color(0xFF68707A)
-private val SunAccent = Color(0xFFE8A020)
-private val Track = Color(0xFFE9ECF1)
-private val Leaf = Color(0xFF1F9D55)
-private val SunYellow = Color(0xFFFFF3C4)
-private val SunYellowSoft = Color(0xFFFFE9A8)
-private val SkyBlueBg = Color(0xFFE6F0FF)
-private val SkyBlueChip = Color(0xFF3B82F6)
-private val MintBg = Color(0xFFE7F4EA)
-private val MintChip = Color(0xFF1F9D55)
-private val LavenderBg = Color(0xFFF1EBFF)
-private val LavenderChip = Color(0xFF7C6CF0)
-private val PeachBg = Color(0xFFFFF0E0)
-private val PeachChip = Color(0xFFE07A2B)
+private val CanvasColor = Color(0xFFF4F5F2)
+private val Ink = Color(0xFF14181A)
+private val Muted = Color(0xFF6B7280)
+private val MorningGreen = Color(0xFF00A862)
+private val SunAccent = MorningGreen
+private val Track = Color(0xFFE6E9E2)
+private val Leaf = MorningGreen
+private val SubCard = Color(0xFFEFF2EC)
+private val GreenTint = Color(0xFFE6F5EC)
 private val WarnOrange = Color(0xFFFF6B35)
 private val WarnRed = Color(0xFFE53935)
 
@@ -134,7 +130,7 @@ private fun SunCard(
     ) {
         Column(Modifier.fillMaxWidth().padding(20.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (icon != null) IconChip(icon = icon, containerColor = chipColor)
+                if (icon != null) IconChip(icon = icon, containerColor = GreenTint, iconColor = MorningGreen)
                 Text(title, style = MaterialTheme.typography.titleMedium, color = Ink, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 action?.invoke()
             }
@@ -171,7 +167,7 @@ private fun InfoHint(title: String, body: String) {
             .clickable { expanded = !expanded }.padding(horizontal = 14.dp, vertical = 12.dp).animateContentSize()
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Rounded.Info, contentDescription = null, tint = Ink, modifier = Modifier.size(18.dp))
+            Icon(Icons.Outlined.Info, contentDescription = null, tint = MorningGreen, modifier = Modifier.size(18.dp))
             Text(title, style = MaterialTheme.typography.labelLarge, color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             Text(if (expanded) "收起" else "展开看看", style = MaterialTheme.typography.labelSmall, color = Muted, fontSize = 12.sp)
         }
@@ -191,7 +187,7 @@ private fun CompactSegmented(options: List<Pair<Int, String>>, selected: Int, on
         val indicatorX by animateDpAsState(targetValue = segW * selIndex, animationSpec = motionSpec(), label = "segIndicator")
         Box(
             Modifier.offset(x = indicatorX).fillMaxHeight().width(segW)
-                .shadow(2.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp)).background(Ink)
+                .shadow(2.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp)).background(MorningGreen)
         )
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             options.forEach { (value, label) ->
@@ -261,9 +257,9 @@ class MainActivity : ComponentActivity() {
             val lightColors = lightColorScheme(
                 primary = SunAccent,
                 onPrimary = Color.White,
-                primaryContainer = Color(0xFFFFF0C4),
+                primaryContainer = GreenTint,
                 secondary = Ink,
-                secondaryContainer = Color(0xFFFFF0C4),
+                secondaryContainer = GreenTint,
                 onSecondaryContainer = Ink,
                 tertiary = Leaf,
                 background = CanvasColor,
@@ -302,19 +298,20 @@ class MainActivity : ComponentActivity() {
                             Surface(shape = RoundedCornerShape(28.dp), color = Color.White, modifier = Modifier.fillMaxWidth(), shadowElevation = 6.dp) {
                                 Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                                     listOf(
-                                        Triple(Icons.Rounded.WbSunny, "概览", (page == 0) to { page = 0 }),
-                                        Triple(Icons.Rounded.Settings, "设置", (page == 1) to { page = 1 })
-                                    ).forEach { (icon, label, pair) ->
+                                        Triple(Icons.Filled.WbSunny to Icons.Outlined.WbSunny, "概览", (page == 0) to { page = 0 }),
+                                        Triple(Icons.Filled.Settings to Icons.Outlined.Settings, "设置", (page == 1) to { page = 1 })
+                                    ).forEach { (iconPair, label, pair) ->
                                         val (selected, onClick) = pair
+                                        val icon = if (selected) iconPair.first else iconPair.second
                                         Box(
                                             Modifier.weight(1f).clip(RoundedCornerShape(20.dp))
-                                                .background(if (selected) Color(0xFFFFF0C4) else Color.Transparent)
+                                                .background(if (selected) GreenTint else Color.Transparent)
                                                 .clickable { onClick() }.padding(vertical = 8.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                Icon(icon, contentDescription = null, tint = if (selected) Ink else Muted, modifier = Modifier.size(22.dp))
-                                                Text(label, style = MaterialTheme.typography.labelSmall, color = if (selected) Ink else Muted, fontSize = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+                                                Icon(icon, contentDescription = null, tint = if (selected) MorningGreen else Muted, modifier = Modifier.size(22.dp))
+                                                Text(label, style = MaterialTheme.typography.labelSmall, color = if (selected) MorningGreen else Muted, fontSize = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
                                             }
                                         }
                                     }
@@ -328,7 +325,7 @@ class MainActivity : ComponentActivity() {
                         Column(Modifier.fillMaxSize().padding(horizontal = 18.dp).verticalScroll(scrollState), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 if (page == 2) {
-                                    IconButton(onClick = { page = prevPage }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = Ink) }
+                                    IconButton(onClick = { page = prevPage }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回", tint = MorningGreen) }
                                     Text("关于今日日光", style = MaterialTheme.typography.titleLarge, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Ink)
                                 } else {
                                     Column(Modifier.weight(1f)) {
@@ -338,7 +335,7 @@ class MainActivity : ComponentActivity() {
                                     if (page == 0) {
                                         Surface(shape = CircleShape, color = Color.White, modifier = Modifier.size(44.dp).clickable { doSync() }) {
                                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                                Icon(Icons.Rounded.Sync, contentDescription = "同步", tint = Ink, modifier = Modifier.size(22.dp))
+                                                Icon(Icons.Outlined.Sync, contentDescription = "同步", tint = MorningGreen, modifier = Modifier.size(22.dp))
                                             }
                                         }
                                     }
@@ -361,18 +358,18 @@ class MainActivity : ComponentActivity() {
                                 Card(
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(28.dp),
-                                    colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+                                    colors = CardDefaults.cardColors(containerColor = Color.White),
                                     elevation = CardDefaults.cardElevation(0.dp)
                                 ) {
                                     Column(
-                                        Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(SunYellow, SunYellowSoft))).padding(20.dp).animateContentSize(),
+                                        Modifier.fillMaxWidth().background(Color.White).padding(20.dp).animateContentSize(),
                                         verticalArrangement = Arrangement.spacedBy(14.dp)
                                     ) {
                                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                            IconChip(icon = Icons.Rounded.WbSunny, containerColor = Color.White, iconColor = SunAccent)
+                                            IconChip(icon = Icons.Outlined.WbSunny, containerColor = GreenTint, iconColor = MorningGreen)
                                             Text("今日有效日光", style = MaterialTheme.typography.titleMedium, color = Ink, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f), maxLines = 1)
-                                            Surface(shape = CircleShape, color = Ink) {
-                                                Text(state.modeLabel, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                            Surface(shape = CircleShape, color = GreenTint) {
+                                                Text(state.modeLabel, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp), color = MorningGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                             }
                                         }
                                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -380,11 +377,11 @@ class MainActivity : ComponentActivity() {
                                                 Canvas(Modifier.fillMaxSize()) {
                                                     val stroke = 20.dp.toPx()
                                                     val inset = stroke / 2
-                                                    drawArc(Color.White.copy(alpha = 0.7f), -90f, 360f, false,
+                                                    drawArc(Track, -90f, 360f, false,
                                                         topLeft = Offset(inset, inset),
                                                         size = Size(size.width - stroke, size.height - stroke),
                                                         style = Stroke(stroke, cap = StrokeCap.Round))
-                                                    if (animatedProgress > 0f) drawArc(if (reached) Leaf else Color(0xFFE07A2B), -90f, 360f * animatedProgress, false,
+                                                    if (animatedProgress > 0f) drawArc(MorningGreen, -90f, 360f * animatedProgress, false,
                                                         topLeft = Offset(inset, inset),
                                                         size = Size(size.width - stroke, size.height - stroke),
                                                         style = Stroke(stroke, cap = StrokeCap.Round))
@@ -395,7 +392,7 @@ class MainActivity : ComponentActivity() {
                                                         Text(" 分钟", style = MaterialTheme.typography.titleMedium, color = Ink, fontWeight = FontWeight.Medium, modifier = Modifier.padding(bottom = 8.dp))
                                                     }
                                                     Text("目标 ${state.goalMinutes} 分钟", style = MaterialTheme.typography.bodySmall, fontSize = 13.sp, color = Ink)
-                                                    Text(if (effectivePercent >= 100) "已完成 100%" else "已完成 $effectivePercent%", style = MaterialTheme.typography.labelSmall, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (reached) Leaf else Color(0xFF9A6B00))
+                                                    Text(if (effectivePercent >= 100) "已完成 100%" else "已完成 $effectivePercent%", style = MaterialTheme.typography.labelSmall, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (reached) MorningGreen else Muted)
                                                 }
                                             }
                                         }
@@ -404,7 +401,7 @@ class MainActivity : ComponentActivity() {
                                             onClick = { showSheet = true },
                                             modifier = Modifier.fillMaxWidth().height(52.dp),
                                             shape = RoundedCornerShape(16.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = Ink)
+                                            colors = ButtonDefaults.buttonColors(containerColor = MorningGreen)
                                         ) { Text("立即测一次", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White) }
                                         InfoHint("怎么算的？", "每次采样按照度分档加权累积：光线很弱不计，中间档记一半（未校准占位，待真机标定），亮光记全额。单次最多记一个采样间隔，且不乘预报，不会虚高。今天强光 $brightMin 分钟。")
                                     }
@@ -466,17 +463,17 @@ class MainActivity : ComponentActivity() {
                                     else -> "${weatherAgeMinutes / 60}小时前更新"
                                 }
                                 val weatherIsStale = weatherAgeMinutes >= 360
-                                SunCard("日照建议", icon = Icons.Rounded.WbSunny, chipColor = PeachChip, containerColor = PeachBg, action = {
+                                SunCard("日照建议", icon = Icons.Outlined.WbSunny, action = {
                                     IconButton(onClick = { doRefreshWeather() }) {
-                                        if (isWeatherRefreshing) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = SunAccent)
-                                        else Icon(Icons.Rounded.Refresh, contentDescription = "刷新", tint = Ink)
+                                        if (isWeatherRefreshing) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = MorningGreen)
+                                        else Icon(Icons.Outlined.Refresh, contentDescription = "刷新", tint = MorningGreen)
                                     }
                                 }) {
                                     Text(adviceTitle, style = MaterialTheme.typography.titleMedium, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = adviceColor)
                                     Text(adviceBody, style = MaterialTheme.typography.bodyMedium, color = Ink, fontSize = 14.sp, lineHeight = 20.sp)
                                 }
-                                SunCard("预报UV", icon = Icons.Rounded.Cloud, chipColor = SkyBlueChip, containerColor = SkyBlueBg, action = {
-                                    Surface(shape = RoundedCornerShape(12.dp), color = Color.White) {
+                                SunCard("预报UV", icon = Icons.Outlined.Cloud, action = {
+                                    Surface(shape = RoundedCornerShape(12.dp), color = GreenTint) {
                                         Text(
                                             if (weatherUpdatedLabel != null) "预报 · $weatherFreshText" else "预报 · 还没拉到",
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -498,8 +495,8 @@ class MainActivity : ComponentActivity() {
                                     Text("天气预报，不是手腕实测，出门防晒按预报来。", style = MaterialTheme.typography.bodySmall, color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
                                     InfoHint("预报怎么来的？", if (weatherUpdatedLabel != null) "预报快照 $weatherUpdatedLabel · Open-Meteo 把逐小时预报插值到现在，不是手腕实测。自动每6小时刷新，手动刷新拉的是最新快照，所以数值会漂移。它只做防晒上下文，永不参与有效分钟累积。" else "天气还没拉到，点右上角刷新拉一下。")
                                 }
-                                SunCard("采样记录", icon = Icons.AutoMirrored.Rounded.List, chipColor = LavenderChip, containerColor = LavenderBg, action = {
-                                    Surface(shape = RoundedCornerShape(12.dp), color = Color.White) {
+                                SunCard("采样记录", icon = Icons.Outlined.QueryStats, action = {
+                                    Surface(shape = RoundedCornerShape(12.dp), color = GreenTint) {
                                         Text(if (state.samplingLogs.isEmpty()) "还没记录" else "${state.samplingLogs.size} 条", modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }) {
@@ -538,7 +535,7 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                 }
-                                SunCard("日照趋势", icon = Icons.AutoMirrored.Rounded.ShowChart, chipColor = MintChip, containerColor = MintBg, action = {
+                                SunCard("日照趋势", icon = Icons.AutoMirrored.Outlined.ShowChart, action = {
                                     Box(Modifier.width(168.dp)) { CompactSegmented(listOf(7 to "7天", 30 to "30天"), range) { range = it } }
                                 }) {
                                     SunTrend(range, SunlightStore.history(this@MainActivity, range), state.goalMinutes.toFloat())
@@ -546,7 +543,7 @@ class MainActivity : ComponentActivity() {
                                 Spacer(Modifier.height(12.dp))
                             } else if (page == 1) {
                                 SectionLabel("日照目标")
-                                SunCard("模式与目标", icon = Icons.Rounded.WbSunny, chipColor = PeachChip, containerColor = PeachBg) {
+                                SunCard("模式与目标", icon = Icons.Outlined.WbSunny) {
                                     Text("目标模式（产品预设，可切换）", style = MaterialTheme.typography.titleMedium, color = Ink, fontSize = 15.sp)
                                     Row(
                                         Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Track),
@@ -592,7 +589,7 @@ class MainActivity : ComponentActivity() {
                                         },
                                         valueRange = 5f..240f,
                                         steps = 0,
-                                        colors = SliderDefaults.colors(thumbColor = SunAccent, activeTrackColor = SunAccent, inactiveTrackColor = Track)
+                                        colors = SliderDefaults.colors(thumbColor = MorningGreen, activeTrackColor = MorningGreen, inactiveTrackColor = Track)
                                     )
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         Text("达标阈值", style = MaterialTheme.typography.titleMedium, color = Ink, fontSize = 15.sp)
@@ -608,12 +605,12 @@ class MainActivity : ComponentActivity() {
                                         },
                                         valueRange = 300f..20000f,
                                         steps = 0,
-                                        colors = SliderDefaults.colors(thumbColor = SunAccent, activeTrackColor = SunAccent, inactiveTrackColor = Track)
+                                        colors = SliderDefaults.colors(thumbColor = MorningGreen, activeTrackColor = MorningGreen, inactiveTrackColor = Track)
                                     )
                                     InfoHint("阈值有什么用？", "阈值只是给照度划条线做个标记，不改变有效分钟的分档（250 / 1000）。调高更严格，调低更宽松。")
                                 }
                                 SectionLabel("防晒提醒")
-                                SunCard("防晒提醒", icon = Icons.Rounded.Cloud, chipColor = SkyBlueChip, containerColor = SkyBlueBg) {
+                                SunCard("防晒提醒", icon = Icons.Outlined.Umbrella) {
                                     Row(Modifier.fillMaxWidth().heightIn(56.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                             Text("预报UV防晒提醒", style = MaterialTheme.typography.titleSmall, color = Ink, fontSize = 15.sp)
@@ -622,12 +619,12 @@ class MainActivity : ComponentActivity() {
                                         Switch(
                                             checked = state.uvReminderEnabled,
                                             onCheckedChange = { enabled -> saveSettingAndPublish(SunlightStore.update(this@MainActivity) { it.copy(uvReminderEnabled = enabled) }) },
-                                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = SunAccent, uncheckedThumbColor = Color.White, uncheckedTrackColor = Track)
+                                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = MorningGreen, uncheckedThumbColor = Color.White, uncheckedTrackColor = Track)
                                         )
                                     }
                                 }
                                 SectionLabel("采样策略")
-                                SunCard("采样策略", icon = Icons.Rounded.AccessTime, chipColor = LavenderChip, containerColor = LavenderBg) {
+                                SunCard("采样策略", icon = Icons.Outlined.AccessTime) {
                                     Text("采样间隔", style = MaterialTheme.typography.titleSmall, color = Ink)
                                     CompactSegmented(listOf(15 to "15 分", 5 to "5 分", 3 to "3 分"), state.samplingIntervalMinutes) { interval ->
                                         saveSettingAndPublish(SunlightStore.update(this@MainActivity) { it.copy(samplingIntervalMinutes = interval, screenOffWakeEnabled = interval != 15 && it.screenOffWakeEnabled) })
@@ -642,12 +639,12 @@ class MainActivity : ComponentActivity() {
                                             checked = state.screenOffWakeEnabled && state.samplingIntervalMinutes != 15,
                                             enabled = state.samplingIntervalMinutes != 15,
                                             onCheckedChange = { enabled -> saveSettingAndPublish(SunlightStore.update(this@MainActivity) { it.copy(screenOffWakeEnabled = enabled) }) },
-                                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = SunAccent, uncheckedThumbColor = Color.White, uncheckedTrackColor = Track)
+                                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = MorningGreen, uncheckedThumbColor = Color.White, uncheckedTrackColor = Track)
                                         )
                                     }
                                 }
                                 SectionLabel("高级设置")
-                                SunCard(if (expandedAdvanced) "备用云同步" else "高级设置：云端同步", icon = Icons.Rounded.Info, chipColor = Color(0xFF8E8E93), containerColor = Color(0xFFF0F2F5), action = {
+                                SunCard(if (expandedAdvanced) "备用云同步" else "高级设置：云端同步", icon = Icons.Outlined.Info, action = {
                                     TextButton(onClick = { expandedAdvanced = !expandedAdvanced }) { Text(if (expandedAdvanced) "收起" else "展开") }
                                 }) {
                                     if (expandedAdvanced) {
@@ -659,14 +656,14 @@ class MainActivity : ComponentActivity() {
                                                 cloudToken = ""
                                                 cloudMessage = "存好了"
                                             } catch (e: Exception) { cloudMessage = e.message ?: "配置不太对，看看地址和口令" }
-                                        }, colors = ButtonDefaults.buttonColors(containerColor = SunAccent)) { Text("保存云配置") }
+                                        }, colors = ButtonDefaults.buttonColors(containerColor = MorningGreen)) { Text("保存云配置") }
                                         Text(cloudMessage, style = MaterialTheme.typography.bodySmall, color = Muted)
                                     }
                                 }
                                 SectionLabel("关于")
                                 Surface(shape = RoundedCornerShape(28.dp), color = Color.White, modifier = Modifier.fillMaxWidth().clickable { openAbout() }) {
                                     Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        Icon(Icons.Rounded.Info, contentDescription = null, tint = Ink, modifier = Modifier.size(22.dp))
+                                        Icon(Icons.Outlined.Info, contentDescription = null, tint = MorningGreen, modifier = Modifier.size(22.dp))
                                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                             Text("关于今日日光", style = MaterialTheme.typography.titleSmall, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Ink)
                                             Text("版本 · GitHub · 口径说明", style = MaterialTheme.typography.labelSmall, fontSize = 12.sp, color = Muted)
@@ -706,15 +703,15 @@ class MainActivity : ComponentActivity() {
                                     watchSampleResult = remote.await()
                                     isMeasuring = false
                                 }
-                            }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text(if (isMeasuring) "正在测…" else "立即检测", color = Color.White, fontWeight = FontWeight.Bold) }
+                            }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = MorningGreen)) { Text(if (isMeasuring) "正在测…" else "立即检测", color = Color.White, fontWeight = FontWeight.Bold) }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Surface(Modifier.weight(1f), shape = RoundedCornerShape(20.dp), color = SunYellow) {
+                                Surface(Modifier.weight(1f), shape = RoundedCornerShape(20.dp), color = SubCard) {
                                     Column(Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text("手表实时", style = MaterialTheme.typography.labelSmall, color = Muted, fontSize = 12.sp)
                                         Text(watchSampleResult.ifBlank { "还没测" }, style = MaterialTheme.typography.titleSmall, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
                                     }
                                 }
-                                Surface(Modifier.weight(1f), shape = RoundedCornerShape(20.dp), color = SkyBlueBg) {
+                                Surface(Modifier.weight(1f), shape = RoundedCornerShape(20.dp), color = SubCard) {
                                     Column(Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text("手机对照", style = MaterialTheme.typography.labelSmall, color = Muted, fontSize = 12.sp)
                                         Text(phoneLuxResult.ifBlank { "还没测" }, style = MaterialTheme.typography.titleSmall, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
@@ -880,12 +877,12 @@ private fun AboutContent() {
                 Text("版本 $version", style = MaterialTheme.typography.bodySmall, color = Muted, fontSize = 13.sp)
             }
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(SkyBlueBg)
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(GreenTint)
                     .clickable { uriHandler.openUri("https://github.com/liri35172-wabi/sunlight-monitor") }
                     .padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Icon(Icons.Rounded.WbSunny, contentDescription = null, tint = SunAccent, modifier = Modifier.size(22.dp))
+                Icon(Icons.Outlined.WbSunny, contentDescription = null, tint = MorningGreen, modifier = Modifier.size(22.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("GitHub 仓库", style = MaterialTheme.typography.titleSmall, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Ink)
                     Text("github.com/liri35172-wabi/sunlight-monitor · 反馈走 Issues", style = MaterialTheme.typography.labelSmall, fontSize = 12.sp, color = Muted)
@@ -895,7 +892,7 @@ private fun AboutContent() {
             Text("数据来源：Open-Meteo（天气预报与预报 UV）· 光照为手表实测。", style = MaterialTheme.typography.bodySmall, color = Ink, fontSize = 13.sp, lineHeight = 18.sp)
             Text("免责声明：本应用是日常节律与户外习惯的估算工具，不是 UV 测量或医学建议，不能替代防晒或医疗判断。", style = MaterialTheme.typography.bodySmall, color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFFF7F7F9))
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(SubCard)
                     .clickable { formulaExpanded = !formulaExpanded }.padding(14.dp).animateContentSize()
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -927,7 +924,7 @@ private fun AboutContent() {
                 if (value > 0f) {
                     val height = (value / maxValue * plotHeight).coerceAtLeast(2f)
                     drawRoundRect(
-                        color = if (value >= goal) Leaf else SunAccent,
+                        color = MorningGreen,
                         topLeft = Offset(index * (barWidth + gap), size.height - height),
                         size = androidx.compose.ui.geometry.Size(barWidth, height),
                         cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()),
