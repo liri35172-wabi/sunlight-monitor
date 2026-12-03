@@ -21,6 +21,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -185,6 +186,7 @@ class WearActivity : ComponentActivity() {
                                 }
                                 Text("有效日光 $effectiveMin / ${state.goalMinutes} 分钟", color = WatchWhite, style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), modifier = Modifier.padding(top = 12.dp), textAlign = TextAlign.Center)
                                 Text("${state.modeLabel} · 强光 ${state.brightSeconds / 60} 分钟", color = WatchMuted, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+                                Text("有效日光：≥1000 全额 · 250–999 记 0.5 · <250 不计", color = WatchMutedDark, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
                                 Text("${state.latestLux.toInt()} lx", color = WatchSunAmber, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), modifier = Modifier.padding(top = 6.dp), textAlign = TextAlign.Center)
                             }
                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -221,6 +223,8 @@ class WearActivity : ComponentActivity() {
                                 Text("当前预设 ${DaylightMode.preset(state.mode)} 分钟（产品预设，非科学阈值）", color = WatchMuted, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                                 WatchFullButton(if (state.mode == DaylightMode.ADULT) "✓ 成人模式 · 45 分钟" else "成人模式 · 45 分钟", onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(daylightMode = DaylightMode.ADULT.stored, goalMinutes = DaylightMode.preset(DaylightMode.ADULT)) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } })
                                 WatchFullButton(if (state.mode == DaylightMode.CHILD) "✓ 儿童模式 · 100 分钟" else "儿童模式 · 100 分钟", onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(daylightMode = DaylightMode.CHILD.stored, goalMinutes = DaylightMode.preset(DaylightMode.CHILD)) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } })
+                                Text("成人：昼夜节律参考，晨间光照帮助校准生物钟。", color = WatchMuted, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                                Text("儿童：户外时长与近视防控方向，100 分钟是产品预设（非医学标准）。", color = WatchMuted, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                                 Text("每天目标 ${state.goalMinutes} 分钟", color = WatchWhite, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                                 WatchFullButton("目标减少 5 分钟", onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(goalMinutes = (it.goalMinutes - 5).coerceAtLeast(5)) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } })
                                 WatchFullButton("目标增加 5 分钟", onClick = { state = SunlightStore.update(this@WearActivity) { it.copy(goalMinutes = it.goalMinutes + 5) }.also { SunlightSyncRouter.publish(this@WearActivity, it, StateSource.WATCH) } })
@@ -273,7 +277,12 @@ class WearActivity : ComponentActivity() {
                                     if (syncMessage.isNotBlank()) Text(syncMessage, color = WatchMuted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth())
                                 }
                             }
-                            Text("日照时间是稀疏光照采样估算，不是 UV 测量或医学建议。", color = WatchMutedDark, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth())
+                            val wearVersion = run {
+                                    val ctx = LocalContext.current
+                                    try { val pm = ctx.packageManager; val info = if (android.os.Build.VERSION.SDK_INT >= 33) pm.getPackageInfo(ctx.packageName, android.content.pm.PackageManager.PackageInfoFlags.of(0)) else @Suppress("DEPRECATION") pm.getPackageInfo(ctx.packageName, 0); info.versionName ?: "0.1.0" } catch (_: Exception) { "0.1.0" }
+                                }
+                                Text("SunTime 版本 $wearVersion · github.com/liri35172-wabi/sunlight-monitor", color = WatchMutedDark, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth())
+                                Text("日照时间是稀疏光照采样估算，不是 UV 测量或医学建议。", color = WatchMutedDark, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth())
                         }
                     }
                 }
