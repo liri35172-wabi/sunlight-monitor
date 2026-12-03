@@ -36,7 +36,10 @@ import androidx.compose.runtime.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -128,7 +131,7 @@ private fun SunCard(
         colors = CardDefaults.cardColors(containerColor = containerColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
-        Column(Modifier.fillMaxWidth().padding(20.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (icon != null) IconChip(icon = icon, containerColor = GreenTint, iconColor = MorningGreen)
                 Text(title, style = MaterialTheme.typography.titleMedium, color = Ink, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -144,7 +147,12 @@ private fun SectionLabel(text: String) {
     Text(text, style = MaterialTheme.typography.titleSmall, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, top = 10.dp, bottom = 2.dp))
 }
 
-private fun motionSpec(): androidx.compose.animation.core.TweenSpec<androidx.compose.ui.unit.Dp> = tween(durationMillis = 320, easing = FastOutSlowInEasing)
+private fun motionSpec(): androidx.compose.animation.core.TweenSpec<androidx.compose.ui.unit.Dp> = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+
+// Single height-animation source for all expand/collapse: 280ms FastOutSlowIn (<=300ms),
+// expandVertically + fade. Parent cards must NOT also use animateContentSize.
+private fun expandEnter() = expandVertically(animationSpec = tween(280, easing = FastOutSlowInEasing)) + fadeIn(animationSpec = tween(200, easing = FastOutSlowInEasing))
+private fun expandExit() = shrinkVertically(animationSpec = tween(280, easing = FastOutSlowInEasing)) + fadeOut(animationSpec = tween(200, easing = FastOutSlowInEasing))
 
 @Composable
 private fun AppVersionText(): String {
@@ -160,20 +168,86 @@ private fun AppVersionText(): String {
 }
 
 @Composable
-private fun InfoHint(title: String, body: String) {
+private fun InfoHint(title: String, body: () -> String) {
     var expanded by remember { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White)
-            .clickable { expanded = !expanded }.padding(horizontal = 14.dp, vertical = 12.dp).animateContentSize()
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             Icon(Icons.Outlined.Info, contentDescription = null, tint = MorningGreen, modifier = Modifier.size(18.dp))
             Text(title, style = MaterialTheme.typography.labelLarge, color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             Text(if (expanded) "收起" else "展开看看", style = MaterialTheme.typography.labelSmall, color = Muted, fontSize = 12.sp)
         }
-        AnimatedVisibility(expanded) {
-            Text(body, style = MaterialTheme.typography.bodySmall, color = Ink, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 6.dp))
+        // body() is only evaluated here, i.e. while expanded/animating; AnimatedVisibility
+        // does not compose this content while collapsed. expandVertically clips by default,
+        // keeping the text inside the rounded card during the height animation.
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandEnter(),
+            exit = expandExit()
+        ) {
+            Text(body(), style = MaterialTheme.typography.bodySmall, color = Ink, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp))
         }
+    }
+}
+
+@Composable
+private fun AdvancedCloudCard() {
+    // Expand + cloud-field state lives with the card (not in MainActivity setContent),
+    // so toggling only recomposes this card instead of the whole screen.
+    val context = LocalContext.current
+    var expanded by remember { mutableStateOf(false) }
+    var cloudUrl by remember { mutableStateOf(CloudSyncClient.configuredBaseUrl(context) ?: "") }
+    var cloudToken by remember { mutableStateOf("") }
+    var cloudMessage by remember { mutableStateOf(if (CloudSyncClient.isConfigured(context)) "存好了" else "") }
+    SunCard(
+        if (expanded) "备用云同步" else "高级设置：云端同步",
+        icon = Icons.Outlined.Info,
+        action = {
+            TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "收起" else "展开") }
+        }
+    ) {
+        // Fields initialise only while expanded/animating (AnimatedVisibility does not
+        // compose collapsed content), instead of an abrupt mount on toggle.
+        AnimatedVisibility(expanded, enter = expandEnter(), exit = expandExit()) {
+            AdvancedCloudFields(
+                cloudUrl = cloudUrl,
+                cloudToken = cloudToken,
+                cloudMessage = cloudMessage,
+                onUrlChange = { cloudUrl = it },
+                onTokenChange = { cloudToken = it },
+                onSave = {
+                    try {
+                        CloudSyncClient.configure(context, cloudUrl, cloudToken)
+                        cloudToken = ""
+                        cloudMessage = "存好了"
+                    } catch (e: Exception) {
+                        cloudMessage = e.message ?: "配置不太对，看看地址和口令"
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun AdvancedCloudFields(
+    cloudUrl: String,
+    cloudToken: String,
+    cloudMessage: String,
+    onUrlChange: (String) -> Unit,
+    onTokenChange: (String) -> Unit,
+    onSave: () -> Unit
+) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        OutlinedTextField(value = cloudUrl, onValueChange = onUrlChange, label = { Text("云端服务 HTTPS 地址") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp))
+        OutlinedTextField(value = cloudToken, onValueChange = onTokenChange, label = { Text("云端访问口令") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp))
+        Button(onClick = onSave, colors = ButtonDefaults.buttonColors(containerColor = MorningGreen)) { Text("保存云配置") }
+        Text(cloudMessage, style = MaterialTheme.typography.bodySmall, color = Muted)
     }
 }
 
@@ -248,10 +322,6 @@ class MainActivity : ComponentActivity() {
                 onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
             }
             var lastSyncAt by remember { mutableStateOf(CloudSyncClient.lastSuccessfulSyncAt(this)) }
-            var cloudUrl by remember { mutableStateOf(CloudSyncClient.configuredBaseUrl(this) ?: "") }
-            var cloudToken by remember { mutableStateOf("") }
-            var cloudMessage by remember { mutableStateOf(if (CloudSyncClient.isConfigured(this)) "存好了" else "") }
-            var expandedAdvanced by remember { mutableStateOf(false) }
             var goalDraft by remember(state.goalMinutes) { mutableFloatStateOf(state.goalMinutes.toFloat()) }
             var thresholdDraft by remember(state.thresholdLux) { mutableFloatStateOf(state.thresholdLux.toFloat()) }
             val lightColors = lightColorScheme(
@@ -362,7 +432,7 @@ class MainActivity : ComponentActivity() {
                                     elevation = CardDefaults.cardElevation(0.dp)
                                 ) {
                                     Column(
-                                        Modifier.fillMaxWidth().background(Color.White).padding(20.dp).animateContentSize(),
+                                        Modifier.fillMaxWidth().background(Color.White).padding(20.dp),
                                         verticalArrangement = Arrangement.spacedBy(14.dp)
                                     ) {
                                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -403,7 +473,7 @@ class MainActivity : ComponentActivity() {
                                             shape = RoundedCornerShape(16.dp),
                                             colors = ButtonDefaults.buttonColors(containerColor = MorningGreen)
                                         ) { Text("立即测一次", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White) }
-                                        InfoHint("怎么算的？", "每次采样按照度分档加权累积：光线很弱不计，中间档记一半（未校准占位，待真机标定），亮光记全额。单次最多记一个采样间隔，且不乘预报，不会虚高。今天强光 $brightMin 分钟。")
+                                        InfoHint("怎么算的？") { "每次采样按照度分档加权累积：光线很弱不计，中间档记一半（未校准占位，待真机标定），亮光记全额。单次最多记一个采样间隔，且不乘预报，不会虚高。今天强光 $brightMin 分钟。" }
                                     }
                                 }
                                 val durationRatio = state.effectiveDaylightSeconds.toFloat() / (state.goalMinutes.coerceAtLeast(1) * 60f)
@@ -493,7 +563,7 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                     Text("天气预报，不是手腕实测，出门防晒按预报来。", style = MaterialTheme.typography.bodySmall, color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
-                                    InfoHint("预报怎么来的？", if (weatherUpdatedLabel != null) "预报快照 $weatherUpdatedLabel · Open-Meteo 把逐小时预报插值到现在，不是手腕实测。自动每6小时刷新，手动刷新拉的是最新快照，所以数值会漂移。它只做防晒上下文，永不参与有效分钟累积。" else "天气还没拉到，点右上角刷新拉一下。")
+                                    InfoHint("预报怎么来的？") { if (weatherUpdatedLabel != null) "预报快照 $weatherUpdatedLabel · Open-Meteo 把逐小时预报插值到现在，不是手腕实测。自动每6小时刷新，手动刷新拉的是最新快照，所以数值会漂移。它只做防晒上下文，永不参与有效分钟累积。" else "天气还没拉到，点右上角刷新拉一下。" }
                                 }
                                 SunCard("采样记录", icon = Icons.Outlined.QueryStats, action = {
                                     Surface(shape = RoundedCornerShape(12.dp), color = GreenTint) {
@@ -567,14 +637,12 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
                                     }
-                                    AnimatedContent(targetState = state.mode, label = "modeDesc") { mode ->
-                                        Text(
-                                            if (mode == DaylightMode.ADULT) "成人 · 昼夜节律：晨间和白天稳定的光照帮助校准生物钟、白天更清醒。45 分钟是日常参考预设，不是医学下限。"
-                                            else "儿童 · 近视防控：户外时间与近视风险负相关（研究方向一致）。指南常见目标约每天 2 小时户外；本产品 100 分钟只是更易达成的预设，不是医学标准。",
-                                            style = MaterialTheme.typography.bodySmall, color = Ink, fontSize = 13.sp, lineHeight = 18.sp
-                                        )
-                                    }
-                                    InfoHint("为什么是 45 / 100 分钟？", "两者都是产品预设（非科学阈值），只是给日常节律和户外时长一个可执行的起点。切换会设为预设，之后可用滑杆覆盖（模式保持，数值为自定义）。100% 只表示到达预设，不等于健康需要量。当前：${state.modeLabel} · ${state.goalMinutes} 分钟")
+                                    Text(
+                                        if (state.mode == DaylightMode.ADULT) "昼夜节律：晨间和白天稳定的光照帮助校准生物钟、白天更清醒。45 分钟是产品预设（非医学标准）。"
+                                        else "近视防控：户外时间与近视风险负相关（研究方向一致）。指南常见目标约每天 2 小时户外；本产品 100 分钟只是更易达成的预设（非医学标准）。",
+                                        style = MaterialTheme.typography.bodySmall, color = Ink, fontSize = 13.sp, lineHeight = 18.sp
+                                    )
+                                    InfoHint("为什么是 45 / 100 分钟？") { "两者都是产品预设（非医学标准），只是给昼夜节律和户外时长一个可执行的起点。切换会设为预设，之后可用滑杆覆盖（模式保持，数值为自定义）。100% 只表示到达预设，不等于健康需要量。当前：${state.modeLabel} · ${state.goalMinutes} 分钟" }
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         Text("每日目标（可自定义覆盖）", style = MaterialTheme.typography.titleMedium, color = Ink, fontSize = 15.sp)
                                         AnimatedContent(targetState = goalDraft.toInt(), label = "goalValue") { Text("$it 分钟", style = MaterialTheme.typography.titleMedium, color = Ink, fontWeight = FontWeight.Bold, fontSize = 17.sp) }
@@ -607,7 +675,7 @@ class MainActivity : ComponentActivity() {
                                         steps = 0,
                                         colors = SliderDefaults.colors(thumbColor = MorningGreen, activeTrackColor = MorningGreen, inactiveTrackColor = Track)
                                     )
-                                    InfoHint("阈值有什么用？", "阈值只是给照度划条线做个标记，不改变有效分钟的分档（250 / 1000）。调高更严格，调低更宽松。")
+                                    InfoHint("阈值有什么用？") { "阈值只是给照度划条线做个标记，不改变有效分钟的分档（250 / 1000）。调高更严格，调低更宽松。" }
                                 }
                                 SectionLabel("防晒提醒")
                                 SunCard("防晒提醒", icon = Icons.Outlined.Umbrella) {
@@ -629,7 +697,7 @@ class MainActivity : ComponentActivity() {
                                     CompactSegmented(listOf(15 to "15 分", 5 to "5 分", 3 to "3 分"), state.samplingIntervalMinutes) { interval ->
                                         saveSettingAndPublish(SunlightStore.update(this@MainActivity) { it.copy(samplingIntervalMinutes = interval, screenOffWakeEnabled = interval != 15 && it.screenOffWakeEnabled) })
                                     }
-                                    InfoHint("采样越密越耗电", "5 / 3 分钟比 15 分钟更耗电；息屏时传感器可能读不到，省电模式可能推迟。很短的晒太阳可能被 15 分钟采样漏掉。")
+                                    InfoHint("采样越密越耗电") { "5 / 3 分钟比 15 分钟更耗电；息屏时传感器可能读不到，省电模式可能推迟。很短的晒太阳可能被 15 分钟采样漏掉。" }
                                     Row(Modifier.fillMaxWidth().heightIn(56.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                             Text("息屏时也测一测", style = MaterialTheme.typography.titleSmall, color = Ink, fontSize = 15.sp)
@@ -644,22 +712,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                                 SectionLabel("高级设置")
-                                SunCard(if (expandedAdvanced) "备用云同步" else "高级设置：云端同步", icon = Icons.Outlined.Info, action = {
-                                    TextButton(onClick = { expandedAdvanced = !expandedAdvanced }) { Text(if (expandedAdvanced) "收起" else "展开") }
-                                }) {
-                                    if (expandedAdvanced) {
-                                        OutlinedTextField(value = cloudUrl, onValueChange = { cloudUrl = it }, label = { Text("云端服务 HTTPS 地址") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp))
-                                        OutlinedTextField(value = cloudToken, onValueChange = { cloudToken = it }, label = { Text("云端访问口令") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp))
-                                        Button(onClick = {
-                                            try {
-                                                CloudSyncClient.configure(this@MainActivity, cloudUrl, cloudToken)
-                                                cloudToken = ""
-                                                cloudMessage = "存好了"
-                                            } catch (e: Exception) { cloudMessage = e.message ?: "配置不太对，看看地址和口令" }
-                                        }, colors = ButtonDefaults.buttonColors(containerColor = MorningGreen)) { Text("保存云配置") }
-                                        Text(cloudMessage, style = MaterialTheme.typography.bodySmall, color = Muted)
-                                    }
-                                }
+                                AdvancedCloudCard()
                                 SectionLabel("关于")
                                 Surface(shape = RoundedCornerShape(28.dp), color = Color.White, modifier = Modifier.fillMaxWidth().clickable { openAbout() }) {
                                     Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -890,25 +943,33 @@ private fun AboutContent() {
                 Text("›", style = MaterialTheme.typography.titleLarge, color = Muted, fontSize = 20.sp)
             }
             Text("数据来源：Open-Meteo（天气预报与预报 UV）· 光照为手表实测。", style = MaterialTheme.typography.bodySmall, color = Ink, fontSize = 13.sp, lineHeight = 18.sp)
-            Text("免责声明：本应用是日常节律与户外习惯的估算工具，不是 UV 测量或医学建议，不能替代防晒或医疗判断。", style = MaterialTheme.typography.bodySmall, color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+            Text("免责声明：本应用是昼夜节律与户外习惯的估算工具，不是 UV 测量或医学建议，不能替代防晒或医疗判断。", style = MaterialTheme.typography.bodySmall, color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(SubCard)
-                    .clickable { formulaExpanded = !formulaExpanded }.padding(14.dp).animateContentSize()
             ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(
+                    Modifier.fillMaxWidth().clickable { formulaExpanded = !formulaExpanded }.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
                     Text("指标公式与口径", style = MaterialTheme.typography.titleSmall, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Ink)
                     Text(if (formulaExpanded) "收起" else "展开", style = MaterialTheme.typography.labelSmall, color = Muted, fontSize = 12.sp)
                 }
-                AnimatedVisibility(formulaExpanded) {
-                    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("有效分钟 = 采样按照度分档加权累积：<250 lux 记 0，250–999 lux 记 0.5（未校准占位，待 Galaxy Watch 7 真机标定），≥1000 lux 记全额；单次最多记一个采样间隔（≤900 秒）。", style = MaterialTheme.typography.bodySmall, fontSize = 13.sp, lineHeight = 18.sp, color = Ink)
-                        Text("预报 UV（Open-Meteo 逐小时预报插值到现在，每 6 小时自动刷新，手动拉新快照）只做防晒上下文，永不参与累积计算。", style = MaterialTheme.typography.bodySmall, fontSize = 13.sp, lineHeight = 18.sp, color = Ink)
-                        Text("双模式：成人默认 45 分钟（昼夜节律参考）、儿童默认 100 分钟（户外时长预设），均为产品预设（非科学阈值）。", style = MaterialTheme.typography.bodySmall, fontSize = 13.sp, lineHeight = 18.sp, color = Ink)
-                        Text("来源：CIE 209（UVI 定义）、Brown et al. 2022、Open-Meteo 文档。", style = MaterialTheme.typography.bodySmall, fontSize = 13.sp, lineHeight = 18.sp, color = Muted)
-                    }
+                AnimatedVisibility(formulaExpanded, enter = expandEnter(), exit = expandExit()) {
+                    FormulaDetails()
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun FormulaDetails() {
+    Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("有效分钟 = 采样按照度分档加权累积：<250 lux 记 0，250–999 lux 记 0.5（未校准占位，待 Galaxy Watch 7 真机标定），≥1000 lux 记全额；单次最多记一个采样间隔（≤900 秒）。", style = MaterialTheme.typography.bodySmall, fontSize = 13.sp, lineHeight = 18.sp, color = Ink)
+        Text("预报 UV（Open-Meteo 逐小时预报插值到现在，每 6 小时自动刷新，手动拉新快照）只做防晒上下文，永不参与累积计算。", style = MaterialTheme.typography.bodySmall, fontSize = 13.sp, lineHeight = 18.sp, color = Ink)
+        Text("双模式：昼夜节律默认 45 分钟（晨间光照与白天节奏参考）、近视防控默认 100 分钟（户外时间与近视防控方向预设），均为产品预设（非医学标准）。", style = MaterialTheme.typography.bodySmall, fontSize = 13.sp, lineHeight = 18.sp, color = Ink)
+        Text("来源：CIE 209（UVI 定义）、Brown et al. 2022、Open-Meteo 文档。", style = MaterialTheme.typography.bodySmall, fontSize = 13.sp, lineHeight = 18.sp, color = Muted)
     }
 }
 

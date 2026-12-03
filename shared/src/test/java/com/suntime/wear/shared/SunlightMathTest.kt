@@ -183,7 +183,7 @@ class SunlightMathTest {
         // fresh default state
         assertEquals(45, SunState().goalMinutes)
         assertEquals(DaylightMode.ADULT, SunState().mode)
-        assertEquals("成人模式", SunState().modeLabel)
+        assertEquals("昼夜节律", SunState().modeLabel)
     }
 
     @Test fun daylightModeMigratesOldGoalAsAdultCustom() {
@@ -210,7 +210,7 @@ class SunlightMathTest {
         assertEquals(45, adult.effectiveMinutes)
         val child = SunState(goalMinutes=100, effectiveDaylightSeconds=2700, daylightMode="CHILD")
         assertEquals(45, child.effectivePercent)
-        assertEquals("儿童模式", child.modeLabel)
+        assertEquals("近视防控", child.modeLabel)
         // slider override after mode switch: value can differ from preset, mode stays
         val custom = child.copy(goalMinutes=80)
         assertEquals(56, custom.effectivePercent) // 2700/(80*60)=56.25 -> 56

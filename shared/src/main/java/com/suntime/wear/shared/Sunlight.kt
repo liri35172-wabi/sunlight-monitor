@@ -112,15 +112,17 @@ object EffectiveDaylight {
 
 /**
  * O1 locked: dual mode, switchable. Presets are explicit PRODUCT CHOICES, not science.
- * - ADULT circadian (default): 45 effective minutes (within the 30-60 range discussed).
- * - CHILD myopia-prevention: 100 effective minutes (within the 80-120 range discussed).
+ * Display labels are use-based (昼夜节律/近视防控), not people labels. Stored values
+ * stay ADULT/CHILD so existing installs and sync keep working unchanged; only `label` changed.
+ * - ADULT (昼夜节律, default): 45 effective minutes (circadian reference, 30-60 range discussed).
+ * - CHILD (近视防控): 100 effective minutes (outdoor-time / myopia-prevention direction, 80-120 range discussed).
  * Changing mode sets goalMinutes to that preset; afterwards the slider can override freely
  * (mode stays, value is custom). Old states without the field load as ADULT with their
  * stored goalMinutes preserved.
  */
 enum class DaylightMode(val stored: String, val presetGoalMinutes: Int, val label: String) {
-    ADULT("ADULT", 45, "成人模式"),
-    CHILD("CHILD", 100, "儿童模式");
+    ADULT("ADULT", 45, "昼夜节律"),
+    CHILD("CHILD", 100, "近视防控");
 
     companion object {
         fun fromStored(value: String?): DaylightMode =
