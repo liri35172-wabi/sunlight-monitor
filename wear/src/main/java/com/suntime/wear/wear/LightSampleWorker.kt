@@ -43,26 +43,48 @@ internal object SampleRunner {
         val result = try { LightSampler.sampleOnce(app, publishAndRefresh = false) }
             catch (_: Exception) { LightSampleResult(null, null, sensorAvailable = true, timedOut = true, failReason = "采样异常") }
         SamplingDebugLog.record(app, SamplingDebugSource.AUTOMATIC, interactive, result)
-        val lux = result.lux ?: return false
+        if (result.lux == null) return false
+        creditSample(app, result, intervalMinutes)
+        return true
+    }
+
+    /**
+     * Shared credit step for every valid watch reading (automatic, watch-manual,
+     * phone-triggered remote): addSample with interval-capped credit, then ONE
+     * state publish. Manual taps reuse the same "last" anchor, so repeated taps
+     * credit only the elapsed time since the previous reading, never a full
+     * interval per tap. Night readings refresh latestLux but credit nothing.
+     */
+    internal suspend fun creditSample(context: Context, result: LightSampleResult, intervalMinutes: Int): SunState? {
+        val app = context.applicationContext
+        val lux = result.lux ?: return null
+        val before = SunlightStore.read(app)
         val now = System.currentTimeMillis()
-        val prefs = app.getSharedPreferences("sample", Context.MODE_PRIVATE)
-        val last = prefs.getLong("last", now)
-        val zone = java.time.ZoneId.systemDefault()
-        val lastLocal = java.time.Instant.ofEpochMilli(last).atZone(zone).toLocalDateTime()
-        val sameDayAfterSunrise = lastLocal.toLocalDate() == nowLocal.toLocalDate() && !lastLocal.toLocalTime().isBefore(sunrise)
-        val seconds = if (sameDayAfterSunrise) {
-            ((now - last) / 1000).coerceAtLeast(0).coerceAtMost(com.suntime.wear.shared.SunlightMath.maxCreditSeconds(intervalMinutes))
+        val nowLocal = LocalDateTime.now()
+        val sunrise = parseTime(before.sunrise) ?: LocalTime.of(6, 0)
+        val sunset = parseTime(before.sunset) ?: LocalTime.of(18, 0)
+        val daytime = !nowLocal.toLocalTime().isBefore(sunrise) && nowLocal.toLocalTime().isBefore(sunset)
+        val seconds = if (daytime) {
+            val prefs = app.getSharedPreferences("sample", Context.MODE_PRIVATE)
+            val last = prefs.getLong("last", now)
+            val zone = java.time.ZoneId.systemDefault()
+            val lastLocal = java.time.Instant.ofEpochMilli(last).atZone(zone).toLocalDateTime()
+            val sameDayAfterSunrise = lastLocal.toLocalDate() == nowLocal.toLocalDate() && !lastLocal.toLocalTime().isBefore(sunrise)
+            val credit = if (sameDayAfterSunrise) {
+                ((now - last) / 1000).coerceAtLeast(0).coerceAtMost(com.suntime.wear.shared.SunlightMath.maxCreditSeconds(intervalMinutes))
+            } else 0L
+            prefs.edit().putLong("last", now).apply()
+            credit
         } else 0L
-        val eligible = result.worn != false
-        prefs.edit().putLong("last", now).apply()
+        val eligible = daytime && result.worn != false
         val updated = SunlightStore.addSample(app, lux, seconds, eligible)
-        // The one publish/refresh for this automatic sample.
+        // The one publish/refresh for this reading.
         SunlightSyncRouter.publish(app, updated, StateSource.WATCH)
         refreshWatchSurfaces(app)
         // Forecast-UV trigger converged to mobile (single daily trigger); watch does not
         // trigger it — forecast context only, no duplicate notification.
         maybeNotifyMilestones(app, updated, eligible, lux, nowLocal)
-        return true
+        return updated
     }
 
     /** Daily-deduped milestone reminders: effective goal met (ID 18), over-exposure (ID 20). Each at most once/day. */

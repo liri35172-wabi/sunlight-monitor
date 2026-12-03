@@ -43,9 +43,10 @@ class SunlightListener : WearableListenerService() {
             }
             "/sunlight/sample_now" -> serviceScope.launch {
                 val interactive = (getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager).isInteractive
-                val result = try { LightSampler.sampleOnce(applicationContext) }
+                val result = try { LightSampler.sampleOnce(applicationContext, publishAndRefresh = false) }
                     catch (_: Exception) { LightSampleResult(null, null, sensorAvailable = true, timedOut = true) }
                 SamplingDebugLog.record(applicationContext, SamplingDebugSource.REMOTE, interactive, result)
+                SampleRunner.creditSample(applicationContext, result, SunlightStore.read(applicationContext).samplingIntervalMinutes)
             }
         }
     }

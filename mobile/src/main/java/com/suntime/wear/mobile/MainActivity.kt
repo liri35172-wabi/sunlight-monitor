@@ -356,7 +356,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            if (weatherUpdatedLabel != null) "预报 $weatherUpdatedLabel 更新 · Open-Meteo 小时预报 · $weatherFreshText" else "暂无天气数据",
+                                            if (weatherUpdatedLabel != null) "预报快照 $weatherUpdatedLabel · Open-Meteo 当前值（插值到现在）· 自动每6小时 · $weatherFreshText" else "暂无天气数据",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (weatherIsStale) WarnOrange else Muted,
                                             fontSize = 11.sp,
@@ -736,7 +736,7 @@ private fun AboutContent() {
                 }
             }
             AboutSection("为什么关注每日日光", "自然光帮助调节昼夜节律、情绪与精力，规律的白天光线有助于作息更稳定。", listOf("规律接触白天光线，作息更稳定", "提升白天精神状态", "为户外活动提供时段参考"))
-            AboutSection("这款应用实际测到什么", "手表只测到三样：腕部环境光照度（近似可见光 lux）、时间、位置算出的日出日落。紫外线、皮肤剂量、眼部照度都不在手表传感器里。天气里的紫外线指数是预报（Open-Meteo 逐小时预报，每6小时刷新），不是手腕测到的。", listOf("测到的：腕部照度分档累积（实测）", "预报的：UVI、日出日落（天气预报背景）", "不进累积：预报UV永远不参与有效分钟计算"))
+            AboutSection("这款应用实际测到什么", "手表只测到三样：腕部环境光照度（近似可见光 lux）、时间、位置算出的日出日落。紫外线、皮肤剂量、眼部照度都不在手表传感器里。天气里的紫外线指数是 Open-Meteo 的 current=uv_index：模型把逐小时预报插值到当前时刻，每次拉取都是一张新快照，数值会随时间漂移，所以每次手动刷新看到的值都会变；自动每6小时刷新一次。不是手腕测到的。", listOf("测到的：腕部照度分档累积（实测）", "预报的：UVI、日出日落（天气预报背景）", "不进累积：预报UV永远不参与有效分钟计算"))
             AboutSection("有效日光分钟的公式", "有效分钟 = 每次采样按照度分档加权、且不超过采样间隔的累积：小于250 lux记0，250–999 lux记一半（0.5），≥1000 lux记全额。单次最多记一个采样间隔（且≤900秒）。≥1000 lux的分钟另存为强光分钟作为实测事实。", listOf("0.5是产品占位值（待Galaxy Watch 7字段标定），不是科学阈值", "250/1000是数量级对齐（昼夜节律/近视研究量级），不是已验证生物学分界", "同样照度下，预报UV不同得分相同（无UV乘数）"))
             AboutSection("双模式目标（产品预设，非科学阈值）", "成人模式默认45分钟（月夜节律，30–60区间），儿童模式默认100分钟（近视防控，80–120区间）。切换模式会把目标设为该预设，之后可用滑杆覆盖（模式保持，数值为自定义）。100%只表示有效分钟到达预设目标，不等于健康需要量。", listOf("成人默认45分钟 · 儿童默认100分钟", "切换即设预设，可再手动改", "经确认后我会继续把有效分钟换成主指标"))
             AboutSection("预报UV与防晒", "预报UV偏高可每天提醒一次（预报口吻，标注更新时间），天气超过6小时过期则不提醒。提醒不是实测值：云层会让实际UV远低于预报。每日提醒收敛为手机统一触发一次，手表不再重复触发。", listOf("满6小时自动降级：过期不报具体数字", "预报只用于防晒预期，不用于累积计算", "出门请涂防晒、戴帽、戴墨镜"))
