@@ -57,6 +57,55 @@ object SunlightMath {
     }
 }
 
+/**
+ * Honest daylight metric derived from measured wrist lux only. No UVI multiplier.
+ *
+ * Product parameters to validate, NOT scientific thresholds:
+ * - below [PARTIAL_LUX] lux (250) credits nothing: ordinary indoor light is not daylight.
+ *   The 250 lux order-of-magnitude aligns with circadian daytime recommendations
+ *   (melanopic EDI >= 250 lux at the eye in daytime, Brown et al. 2022), but a wrist
+ *   sensor is not eye-level melanopic EDI, so this is a starting product value.
+ * - [PARTIAL_LUX]..[BRIGHT_LUX] credits [PARTIAL_WEIGHT] (0.5): partial credit only.
+ * - at/above [BRIGHT_LUX] lux (1000) credits 1.0 and counts as a bright minute:
+ *   1000 lux is the order of magnitude used in myopia/outdoor-light studies as
+ *   "bright", but it is not a proven biological switch.
+ * Exact cutoffs and the 0.5 partial weight must be field-calibrated; they are
+ * conventions for a relative index, not measured dose.
+ * A sample may credit at most its sampling interval (capped at 900s by callers).
+ */
+object EffectiveDaylight {
+    const val PARTIAL_LUX = 250f
+    const val BRIGHT_LUX = 1000f
+    const val PARTIAL_WEIGHT = 0.5f
+
+    fun luxWeight(lux: Float): Float = when {
+        lux.isNaN() || lux < PARTIAL_LUX -> 0f
+        lux < BRIGHT_LUX -> PARTIAL_WEIGHT
+        else -> 1f
+    }
+
+    fun isBright(lux: Float): Boolean = !lux.isNaN() && lux >= BRIGHT_LUX
+
+    fun creditSeconds(lux: Float, intervalSeconds: Long, eligible: Boolean, maxSeconds: Long = 900L): Long {
+        if (!eligible) return 0L
+        val capped = intervalSeconds.coerceIn(0L, maxSeconds.coerceIn(0L, 900L))
+        return (capped.toFloat() * luxWeight(lux)).roundToInt().toLong()
+    }
+
+    fun accumulateEffective(currentSeconds: Long, lux: Float, intervalSeconds: Long, eligible: Boolean, maxSeconds: Long = 900L): Long =
+        currentSeconds.coerceAtLeast(0L) + creditSeconds(lux, intervalSeconds, eligible, maxSeconds)
+
+    fun accumulateBright(currentSeconds: Long, lux: Float, intervalSeconds: Long, eligible: Boolean, maxSeconds: Long = 900L): Long {
+        val capped = intervalSeconds.coerceIn(0L, maxSeconds.coerceIn(0L, 900L))
+        return currentSeconds.coerceAtLeast(0L) + if (eligible && isBright(lux)) capped else 0L
+    }
+
+    fun effectiveDaylightPercent(effectiveSeconds: Long, goalMinutes: Int): Int {
+        val base = effectiveSeconds.coerceAtLeast(0L).toFloat() / (goalMinutes.coerceAtLeast(1) * 60f)
+        return (base * 100f).roundToInt().coerceIn(0, 100)
+    }
+}
+
 /** Pure local-time daylight boundary used by the alarm scheduler and unit tests. */
 object SamplingDaylight {
     fun parse(value: String?, fallback: LocalTime): LocalTime = try {
@@ -157,7 +206,11 @@ data class SunState(
     val screenOffWakeEnabled: Boolean = false,
     val uvReminderEnabled: Boolean = true,
     /** Recent watch sampling attempts, newest first; rides state sync so the phone can show history. */
-    val samplingLogs: List<SamplingLogEntry> = emptyList()
+    val samplingLogs: List<SamplingLogEntry> = emptyList(),
+    /** Phase 0 honest metric (measured wrist lux only, no UVI). Additive; old fields untouched. */
+    val effectiveDaylightSeconds: Long = 0,
+    val brightSeconds: Long = 0,
+    val effectiveAt: Long = 0L
 )
 
 /**
@@ -175,6 +228,8 @@ fun mergeSunStates(local: SunState, incoming: SunState, source: StateSource): Su
     val rWeatherAt = incoming.weatherAt.takeIf { it > 0 } ?: incoming.updatedAt
     val lSettingsAt = local.settingsAt.takeIf { it > 0 } ?: local.updatedAt
     val rSettingsAt = incoming.settingsAt.takeIf { it > 0 } ?: incoming.updatedAt
+    val lEffectiveAt = local.effectiveAt.takeIf { it > 0 } ?: local.updatedAt
+    val rEffectiveAt = incoming.effectiveAt.takeIf { it > 0 } ?: incoming.updatedAt
 
     if (incoming.day != local.day) {
         // Do not let delayed packets roll a device back to a previous date.
@@ -184,6 +239,9 @@ fun mergeSunStates(local: SunState, incoming: SunState, source: StateSource): Su
         val acceptIncomingLight = incomingIsNewerDay && source == StateSource.WATCH && rLuxAt >= lLuxAt
         val chooseSettings = rSettingsAt > lSettingsAt
         return chosenDayState.copy(
+            effectiveDaylightSeconds = chosenDayState.effectiveDaylightSeconds,
+            brightSeconds = chosenDayState.brightSeconds,
+            effectiveAt = if (incomingIsNewerDay) rEffectiveAt else lEffectiveAt,
             samplingLogs = mergeSamplingLogs(local.samplingLogs, incoming.samplingLogs),
             latestLux = if (acceptIncomingLight) incoming.latestLux else local.latestLux,
             luxAt = if (acceptIncomingLight) rLuxAt else lLuxAt,
@@ -209,8 +267,13 @@ fun mergeSunStates(local: SunState, incoming: SunState, source: StateSource): Su
     val chooseLux = watchMaySupplyLight && rLuxAt >= lLuxAt
     val chooseSettings = rSettingsAt > lSettingsAt
     val chosenSeconds = maxOf(local.sunlightSeconds, incoming.sunlightSeconds)
+    val chosenEffective = maxOf(local.effectiveDaylightSeconds, incoming.effectiveDaylightSeconds)
+    val chosenBright = maxOf(local.brightSeconds, incoming.brightSeconds)
     return local.copy(
         samplingLogs = mergeSamplingLogs(local.samplingLogs, incoming.samplingLogs),
+        effectiveDaylightSeconds = chosenEffective,
+        brightSeconds = chosenBright,
+        effectiveAt = if (incoming.effectiveDaylightSeconds > local.effectiveDaylightSeconds) rEffectiveAt else maxOf(lEffectiveAt, rEffectiveAt),
         sunlightSeconds = chosenSeconds,
         sunlightAt = if (incoming.sunlightSeconds > local.sunlightSeconds) rSunAt else maxOf(lSunAt, rSunAt),
         latestLux = if (chooseLux) incoming.latestLux else local.latestLux,
@@ -246,7 +309,7 @@ object SunlightStore {
             val history = readHistory(p)
             if (previousDay.isNotBlank()) history[previousDay] = maxOf(history[previousDay] ?: 0L, p.getLong("seconds", 0))
             val next = readRaw(p, today).copy(
-                day = today, sunlightSeconds = 0, sunlightAt = 0, latestLux = 0f, luxAt = 0,
+                day = today, sunlightSeconds = 0, sunlightAt = 0, latestLux = 0f, luxAt = 0, effectiveDaylightSeconds = 0, brightSeconds = 0, effectiveAt = 0,
                 uvi = null, sunrise = null, sunset = null, weatherAt = 0, updatedAt = System.currentTimeMillis()
             )
             writeHistory(p, history)
@@ -275,6 +338,11 @@ object SunlightStore {
                 transformed.luxAt != old.luxAt -> transformed.luxAt
                 transformed.latestLux != old.latestLux -> now
                 else -> old.luxAt.takeIf { it > 0 } ?: old.updatedAt
+            },
+            effectiveAt = when {
+                transformed.effectiveAt != old.effectiveAt -> transformed.effectiveAt
+                transformed.effectiveDaylightSeconds != old.effectiveDaylightSeconds || transformed.brightSeconds != old.brightSeconds -> now
+                else -> old.effectiveAt.takeIf { it > 0 } ?: old.updatedAt
             },
             weatherAt = when {
                 transformed.weatherAt != old.weatherAt -> transformed.weatherAt
@@ -319,7 +387,10 @@ object SunlightStore {
             samplingIntervalMinutes = p.getInt("sampling_interval_minutes", 15),
             screenOffWakeEnabled = p.getBoolean("screen_off_wake", false),
             uvReminderEnabled = p.getBoolean("uv_reminder_enabled", true),
-            samplingLogs = decodeSamplingLogs(p.getString("sampling_logs", null))
+            samplingLogs = decodeSamplingLogs(p.getString("sampling_logs", null)),
+            effectiveDaylightSeconds = p.getLong("effective_seconds", 0),
+            brightSeconds = p.getLong("bright_seconds", 0),
+            effectiveAt = p.getLong("effective_at", updated)
         )
     }
 
@@ -334,6 +405,9 @@ object SunlightStore {
                 putInt("sampling_interval_minutes", state.samplingIntervalMinutes)
                 putBoolean("screen_off_wake", state.screenOffWakeEnabled)
                 putBoolean("uv_reminder_enabled", state.uvReminderEnabled)
+                putLong("effective_seconds", state.effectiveDaylightSeconds)
+                putLong("bright_seconds", state.brightSeconds)
+                putLong("effective_at", state.effectiveAt)
                 putString("sampling_logs", encodeSamplingLogs(state.samplingLogs))
             }.apply()
     }
@@ -385,8 +459,13 @@ object SunlightStore {
     }
 
     fun addSample(context: Context, lux: Float, seconds: Long, eligible: Boolean): SunState =
-        update(context) { old -> old.copy(latestLux = lux,
-            sunlightSeconds = old.sunlightSeconds + if (eligible && lux >= old.thresholdLux) seconds.coerceIn(0, SunlightMath.maxCreditSeconds(old.samplingIntervalMinutes)) else 0) }
+        update(context) { old ->
+            val capped = seconds.coerceIn(0, SunlightMath.maxCreditSeconds(old.samplingIntervalMinutes))
+            old.copy(latestLux = lux,
+                sunlightSeconds = old.sunlightSeconds + if (eligible && lux >= old.thresholdLux) capped else 0,
+                effectiveDaylightSeconds = EffectiveDaylight.accumulateEffective(old.effectiveDaylightSeconds, lux, capped, eligible, capped),
+                brightSeconds = EffectiveDaylight.accumulateBright(old.brightSeconds, lux, capped, eligible, capped))
+        }
 
     fun toMap(s: SunState) = DataMap().apply {
         putString("day", s.day); putLong("seconds", s.sunlightSeconds); putInt("goal", s.goalMinutes)
@@ -395,6 +474,7 @@ object SunlightStore {
         putLong("weatherAt", s.weatherAt); putLong("settingsAt", s.settingsAt)
         putInt("samplingIntervalMinutes", s.samplingIntervalMinutes); putBoolean("screenOffWakeEnabled", s.screenOffWakeEnabled); putBoolean("uvReminderEnabled", s.uvReminderEnabled)
         putString("samplingLogsJson", encodeSamplingLogs(s.samplingLogs))
+        putLong("effectiveSeconds", s.effectiveDaylightSeconds); putLong("brightSeconds", s.brightSeconds); putLong("effectiveAt", s.effectiveAt)
         s.uvi?.let { putDouble("uvi", it) }; s.sunrise?.let { putString("sunrise", it) }; s.sunset?.let { putString("sunset", it) }
     }
 
@@ -408,7 +488,10 @@ object SunlightStore {
         samplingIntervalMinutes = m.getInt("samplingIntervalMinutes", 15),
         screenOffWakeEnabled = m.getBoolean("screenOffWakeEnabled", false),
         uvReminderEnabled = m.getBoolean("uvReminderEnabled", true),
-        samplingLogs = if (m.containsKey("samplingLogsJson")) decodeSamplingLogs(m.getString("samplingLogsJson")) else emptyList()
+        samplingLogs = if (m.containsKey("samplingLogsJson")) decodeSamplingLogs(m.getString("samplingLogsJson")) else emptyList(),
+        effectiveDaylightSeconds = m.getLong("effectiveSeconds", 0),
+        brightSeconds = m.getLong("brightSeconds", 0),
+        effectiveAt = m.getLong("effectiveAt", m.getLong("updated"))
     )
 }
 

@@ -133,6 +133,7 @@ object CloudSyncClient {
         put("sunrise", s.sunrise); put("sunset", s.sunset); put("updatedAt", s.updatedAt)
         put("sunlightAt", s.sunlightAt); put("luxAt", s.luxAt); put("weatherAt", s.weatherAt); put("settingsAt", s.settingsAt)
         put("samplingIntervalMinutes", s.samplingIntervalMinutes); put("screenOffWakeEnabled", s.screenOffWakeEnabled); put("uvReminderEnabled", s.uvReminderEnabled)
+        put("effectiveDaylightSeconds", s.effectiveDaylightSeconds); put("brightSeconds", s.brightSeconds); put("effectiveAt", s.effectiveAt)
         val logs = JSONArray()
         s.samplingLogs.forEach { value ->
             logs.put(JSONObject().put("timestamp", value.timestamp).put("source", value.source)
@@ -156,7 +157,10 @@ object CloudSyncClient {
         samplingIntervalMinutes = o.optInt("samplingIntervalMinutes", 15),
         screenOffWakeEnabled = o.optBoolean("screenOffWakeEnabled", false),
         uvReminderEnabled = o.optBoolean("uvReminderEnabled", true),
-        samplingLogs = decodeSamplingLogs(if (o.has("samplingLogs")) o.optJSONArray("samplingLogs")?.toString() else null)
+        samplingLogs = decodeSamplingLogs(if (o.has("samplingLogs")) o.optJSONArray("samplingLogs")?.toString() else null),
+        effectiveDaylightSeconds = o.optLong("effectiveDaylightSeconds", 0),
+        brightSeconds = o.optLong("brightSeconds", 0),
+        effectiveAt = o.optLong("effectiveAt", o.optLong("updatedAt"))
     )
 }
 

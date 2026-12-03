@@ -133,4 +133,57 @@ class SunlightMathTest {
         assertEquals("2026-10-02", result.first().first)
     }
 
+
+    @Test fun effectiveDaylightLuxWeightEdges() {
+        assertEquals(0f, EffectiveDaylight.luxWeight(0f))
+        assertEquals(0f, EffectiveDaylight.luxWeight(249f))
+        assertEquals(0f, EffectiveDaylight.luxWeight(-50f))
+        assertEquals(0f, EffectiveDaylight.luxWeight(Float.NaN))
+        assertEquals(0.5f, EffectiveDaylight.luxWeight(250f))
+        assertEquals(0.5f, EffectiveDaylight.luxWeight(999f))
+        assertEquals(1f, EffectiveDaylight.luxWeight(1000f))
+        assertEquals(1f, EffectiveDaylight.luxWeight(5000f))
+        assertEquals(false, EffectiveDaylight.isBright(999f))
+        assertEquals(true, EffectiveDaylight.isBright(1000f))
+        assertEquals(false, EffectiveDaylight.isBright(Float.NaN))
+    }
+
+    @Test fun effectiveDaylightCreditsAreIntervalCappedAndWeighted() {
+        assertEquals(900L, EffectiveDaylight.accumulateEffective(0, 5000f, 900, true))
+        assertEquals(450L, EffectiveDaylight.accumulateEffective(0, 500f, 900, true))
+        assertEquals(0L, EffectiveDaylight.accumulateEffective(0, 100f, 900, true))
+        assertEquals(0L, EffectiveDaylight.accumulateEffective(0, 5000f, 900, false))
+        // a single sample cannot credit more than its interval
+        assertEquals(900L, EffectiveDaylight.accumulateEffective(0, 5000f, 3600, true))
+        assertEquals(180L, EffectiveDaylight.accumulateEffective(0, 5000f, 9999, true, 180))
+        assertEquals(0L, EffectiveDaylight.accumulateEffective(0, 5000f, -10, true))
+        // bright minutes are a separate measured fact
+        assertEquals(900L, EffectiveDaylight.accumulateBright(0, 1500f, 900, true))
+        assertEquals(0L, EffectiveDaylight.accumulateBright(0, 500f, 900, true))
+        assertEquals(0L, EffectiveDaylight.accumulateBright(0, 5000f, 900, false))
+    }
+
+    @Test fun effectiveDaylightPercentCapsAt100WithoutUvi() {
+        assertEquals(100, EffectiveDaylight.effectiveDaylightPercent(1800, 30))
+        assertEquals(50, EffectiveDaylight.effectiveDaylightPercent(900, 30))
+        assertEquals(100, EffectiveDaylight.effectiveDaylightPercent(7200, 30))
+        assertEquals(0, EffectiveDaylight.effectiveDaylightPercent(0, 30))
+        assertEquals(0, EffectiveDaylight.effectiveDaylightPercent(0, 0))
+    }
+
+    @Test fun effectiveDaylightMergeIsMonotonicAndDayScoped() {
+        val local = SunState(day="2026-12-01", effectiveDaylightSeconds=900, brightSeconds=600, effectiveAt=200, updatedAt=200)
+        val incoming = SunState(day="2026-12-01", effectiveDaylightSeconds=300, brightSeconds=900, effectiveAt=300, updatedAt=300)
+        val merged = mergeSunStates(local, incoming, StateSource.WATCH)
+        assertEquals(900L, merged.effectiveDaylightSeconds)
+        assertEquals(900L, merged.brightSeconds)
+        val nextDay = SunState(day="2026-12-02", effectiveDaylightSeconds=0, brightSeconds=0, updatedAt=400)
+        val rolled = mergeSunStates(merged, nextDay, StateSource.WATCH)
+        assertEquals("2026-12-02", rolled.day)
+        assertEquals(0L, rolled.effectiveDaylightSeconds)
+        // stale previous-day packet must not roll the device back
+        val stale = mergeSunStates(rolled, local, StateSource.WATCH)
+        assertEquals("2026-12-02", stale.day)
+        assertEquals(0L, stale.effectiveDaylightSeconds)
+    }
 }
