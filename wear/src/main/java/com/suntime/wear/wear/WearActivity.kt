@@ -44,10 +44,10 @@ import java.util.concurrent.TimeUnit
 private val WatchBlack = Color(0xFF000000)
 private val WatchWhite = Color(0xFFFFFFFF)
 
-private val WatchSunAmber = Color(0xFFF59E0B)
+private val WatchSunAmber = Color(0xFFF5B82E)
 private val WatchSunOrange = Color(0xFFE07A2B)
 private val WatchSunGreen = Color(0xFF2E9E6B)
-private val WatchCardColor = Color(0xFF1A1A1A)
+private val WatchCardColor = Color(0xFF1C1B18)
 private val WatchCardOutline = Color(0xFF2A2A2A)
 private val WatchMuted = Color(0xFFB8C4C0)
 private val WatchMutedDark = Color(0xFF8A9B95)
