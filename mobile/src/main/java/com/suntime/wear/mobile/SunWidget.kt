@@ -15,11 +15,12 @@ import com.suntime.wear.shared.SunlightStore
 class SunProgressWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: android.content.Context, id: GlanceId) {
         val s = SunlightStore.read(context)
-        provideContent { Column(GlanceModifier.padding(12.dp)) {
+        provideContent { Column(GlanceModifier.padding(16.dp)) {
             Text("日照概览")
             Text("已检测 ${s.sunlightSeconds / 60} / ${s.goalMinutes} 分钟")
             Text("${(s.sunlightSeconds / 60f / s.goalMinutes * 100).toInt().coerceIn(0,100)}% · ${s.latestLux.toInt()} lx")
-            Text("维D估算 ${SunlightMath.estimatedVitaminDPercent(s.sunlightSeconds, s.goalMinutes, s.uvi)}%")
+            val attainment = SunlightMath.weightedAttainmentPercent(s.sunlightSeconds, s.goalMinutes, s.uvi)
+            Text(if (attainment >= 100) "加权达成度 100% · 已达标" else "加权达成度 $attainment%")
         } }
     }
 }

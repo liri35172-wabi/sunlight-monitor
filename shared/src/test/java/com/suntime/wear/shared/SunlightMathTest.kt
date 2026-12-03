@@ -93,14 +93,15 @@ class SunlightMathTest {
         assertEquals(true, stale.screenOffWakeEnabled)
     }
 
-    @Test fun estimatedVitaminDPercentUsesGoalRatioAndUvWeighting() {
-        assertEquals(100, SunlightMath.estimatedVitaminDPercent(1800, 30, null))
-        assertEquals(50, SunlightMath.estimatedVitaminDPercent(1800, 30, 0.5))
-        assertEquals(80, SunlightMath.estimatedVitaminDPercent(1800, 30, 2.0))
-        assertEquals(125, SunlightMath.estimatedVitaminDPercent(1800, 30, 7.0))
-        assertEquals(150, SunlightMath.estimatedVitaminDPercent(1800, 30, 9.0))
-        assertEquals(200, SunlightMath.estimatedVitaminDPercent(7200, 30, 9.0))
-        assertEquals(0, SunlightMath.estimatedVitaminDPercent(0, 30, 5.0))
+    @Test fun weightedAttainmentPercentCapsAt100() {
+        assertEquals(100, SunlightMath.weightedAttainmentPercent(1800, 30, null))
+        assertEquals(50, SunlightMath.weightedAttainmentPercent(1800, 30, 0.5))
+        assertEquals(80, SunlightMath.weightedAttainmentPercent(1800, 30, 2.0))
+        assertEquals(75, SunlightMath.weightedAttainmentPercent(900, 30, 9.0))
+        assertEquals(100, SunlightMath.weightedAttainmentPercent(1800, 30, 7.0))
+        assertEquals(100, SunlightMath.weightedAttainmentPercent(1800, 30, 9.0))
+        assertEquals(100, SunlightMath.weightedAttainmentPercent(7200, 30, 9.0))
+        assertEquals(0, SunlightMath.weightedAttainmentPercent(0, 30, 5.0))
     }
 
     @Test fun duplicateHistoryDaysCollapseToMaximumAndKeepNewestThirty() {

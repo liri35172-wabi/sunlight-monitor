@@ -77,7 +77,7 @@ private val WatchSunColorScheme = ColorScheme(
 
 @Composable
 private fun WatchGroupTitle(text: String) {
-    Text(text, color = WatchWhite, style = MaterialTheme.typography.titleSmall)
+    Text(text, color = WatchWhite, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), modifier = Modifier.padding(start = 4.dp, bottom = 2.dp))
 }
 
 @Composable
@@ -86,9 +86,9 @@ private fun WatchCard(content: @Composable ColumnScope.() -> Unit) {
         Modifier.fillMaxWidth()
             .background(WatchCardColor, RoundedCornerShape(20.dp))
             .border(0.5.dp, WatchCardOutline, RoundedCornerShape(20.dp))
-            .padding(12.dp)
+            .padding(14.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) { content() }
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) { content() }
     }
 }
 
@@ -161,7 +161,7 @@ class WearActivity : ComponentActivity() {
                         val progress = (state.sunlightSeconds / 60f / state.goalMinutes.coerceAtLeast(1)).coerceIn(0f, 1f)
                         val reached = progress >= 1f
                         Column(
-                            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp, vertical = 14.dp),
+                            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 30.dp, vertical = 16.dp),
                             verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
@@ -187,8 +187,8 @@ class WearActivity : ComponentActivity() {
                                         if (reached) Text("已达标", color = WatchSunGreen, style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
-                                Text("已检测 ${state.sunlightSeconds / 60} / ${state.goalMinutes} 分钟", color = WatchWhite, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 10.dp), textAlign = TextAlign.Center)
-                                Text("${state.latestLux.toInt()} lx", color = WatchSunAmber, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 4.dp), textAlign = TextAlign.Center)
+                                Text("已检测 ${state.sunlightSeconds / 60} / ${state.goalMinutes} 分钟", color = WatchWhite, style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), modifier = Modifier.padding(top = 12.dp), textAlign = TextAlign.Center)
+                                Text("${state.latestLux.toInt()} lx", color = WatchSunAmber, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), modifier = Modifier.padding(top = 6.dp), textAlign = TextAlign.Center)
                             }
                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(enabled = !isSampling, onClick = {

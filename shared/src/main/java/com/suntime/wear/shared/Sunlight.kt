@@ -33,8 +33,17 @@ object SunlightMath {
         return currentSeconds.coerceAtLeast(0) + credited
     }
 
-    /** Rough Vitamin D synthesis estimate as a percentage of daily goal. Not a medical measurement. */
-    fun estimatedVitaminDPercent(sunlightSeconds: Long, goalMinutes: Int, uvi: Double?): Int {
+    /**
+     * Neutral relative daylight attainment: daylight minutes weighted by UV tier (0.5-1.5)
+     * divided by the daily target, capped at 100% for display.
+     * UVI is erythema-weighted irradiance (CIE 209), not a vitamin D dose; the tiers are a
+     * retained product approximation for a relative index only, not a validated vitamin D model.
+     * It does not account for exposed skin area, clothing, glass, sunscreen or skin type, and
+     * synthesis shows a plateau with large individual differences, so there is no single
+     * saturation point. High UV gets no extra weighting beyond the tiers as a product trade-off
+     * to avoid overestimation, not a scientific threshold.
+     */
+    fun weightedAttainmentPercent(sunlightSeconds: Long, goalMinutes: Int, uvi: Double?): Int {
         val base = sunlightSeconds.coerceAtLeast(0).toFloat() / (goalMinutes.coerceAtLeast(1) * 60f)
         val w = when {
             uvi == null -> 1.0f
@@ -44,7 +53,7 @@ object SunlightMath {
             uvi < 8.0 -> 1.25f
             else -> 1.5f
         }
-        return (base * w * 100f).roundToInt().coerceIn(0, 200)
+        return (base * w * 100f).roundToInt().coerceIn(0, 100)
     }
 }
 
