@@ -250,4 +250,41 @@ class SunlightMathTest {
         assertEquals("2026-12-02", stale.day)
         assertEquals(0L, stale.effectiveDaylightSeconds)
     }
+
+    @Test fun vitaminDEstimateZeroMinutes() {
+        assertEquals(0, VitaminDEstimate.estimatedVitaminDPercent(0, 45, 5.0))
+        assertEquals(0, VitaminDEstimate.estimatedVitaminDPercent(-5, 45, 5.0))
+    }
+    @Test fun vitaminDEstimateGoalReachedMediumUvCapsVisualButRawIs100() {
+        assertEquals(100, VitaminDEstimate.estimatedVitaminDPercent(45, 45, 5.0))
+        assertEquals(100, VitaminDEstimate.estimatedVitaminDPercent(45, 45, 3.0))
+    }
+    @Test fun vitaminDEstimateLowUvDiscounts() {
+        assertEquals(50, VitaminDEstimate.estimatedVitaminDPercent(45, 45, 0.5))
+        assertEquals(80, VitaminDEstimate.estimatedVitaminDPercent(45, 45, 2.0))
+    }
+    @Test fun vitaminDEstimateHighUvButShortTime() {
+        assertEquals(73, VitaminDEstimate.estimatedVitaminDPercent(22, 45, 9.0))
+    }
+    @Test fun vitaminDEstimateCanExceed100ForFun() {
+        assertEquals(300, VitaminDEstimate.estimatedVitaminDPercent(90, 45, 9.0))
+        assertEquals(513, VitaminDEstimate.estimatedVitaminDPercent(154, 45, 9.0))
+        assertEquals(1.0f, VitaminDEstimate.jarFillFraction(513), 0.001f)
+        assertEquals(0.5f, VitaminDEstimate.jarFillFraction(50), 0.001f)
+    }
+    @Test fun vitaminDEstimateMissingUvUsesOnePointZero() {
+        assertEquals(100, VitaminDEstimate.estimatedVitaminDPercent(45, 45, null))
+        assertEquals(100, VitaminDEstimate.estimatedVitaminDPercent(45, 45, Double.NaN))
+    }
+    @Test fun vitaminDEstimateIuIs600Conversion() {
+        assertEquals(600, VitaminDEstimate.estimatedIu(45, 45, 5.0))
+        assertEquals(624, VitaminDEstimate.estimatedIu(47, 45, 5.0))
+        assertEquals(0, VitaminDEstimate.estimatedIu(0, 45, 5.0))
+    }
+    @Test fun vitaminDTitleStates() {
+        assertEquals("还差一点", VitaminDEstimate.titleFor(50, 0.5f))
+        assertEquals("维D满格", VitaminDEstimate.titleFor(104, 1.0f))
+        assertEquals("别晒过头", VitaminDEstimate.titleFor(250, 1.5f))
+        assertEquals("别晒过头", VitaminDEstimate.titleFor(120, 2.5f))
+    }
 }

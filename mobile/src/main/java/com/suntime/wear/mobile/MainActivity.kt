@@ -556,6 +556,28 @@ class MainActivity : ComponentActivity() {
                                         InfoHint("怎么算的？") { "每次采样按照度分档加权累积：光线很弱不计，中间档记一半（未校准占位，待真机标定），亮光记全额。单次最多记一个采样间隔，且不乘预报，不会虚高。今天强光 $brightMin 分钟。" }
                                     }
                                 }
+                                val vitaminDPercent = VitaminDEstimate.estimatedVitaminDPercent(state.effectiveMinutes, state.goalMinutes, heroUvi)
+                                val vitaminDIu = VitaminDEstimate.estimatedIu(state.effectiveMinutes, state.goalMinutes, heroUvi)
+                                val vitaminDFill = VitaminDEstimate.jarFillFraction(vitaminDPercent)
+                                val vitaminDRatio = state.effectiveDaylightSeconds.toFloat() / (state.goalMinutes.coerceAtLeast(1) * 60f)
+                                val vitaminDTitle = VitaminDEstimate.titleFor(vitaminDPercent, vitaminDRatio)
+                                SunCard("维D估算", icon = Icons.Outlined.WbSunny, action = {
+                                    Surface(shape = RoundedCornerShape(12.dp), color = GreenTint) {
+                                        Text("参考估算", modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, color = MorningGreen, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }) {
+                                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("$vitaminDPercent%", style = MaterialTheme.typography.headlineLarge, color = Ink, fontSize = 44.sp, fontWeight = FontWeight.ExtraBold)
+                                        Text(vitaminDTitle, style = MaterialTheme.typography.titleMedium, color = MorningGreen, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
+                                        Spacer(Modifier.weight(1f))
+                                        Text("≈$vitaminDIu IU 维D估算（估）", style = MaterialTheme.typography.labelSmall, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+                                    }
+                                    Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)).background(Track)) {
+                                        Box(Modifier.fillMaxWidth(vitaminDFill).height(10.dp).clip(RoundedCornerShape(5.dp)).background(MorningGreen))
+                                    }
+                                    Text(when { vitaminDPercent >= 200 -> "估着晒得有点多了，歇会儿吧" ; vitaminDPercent >= 100 -> "今天这点太阳，估着够晒了" ; else -> "还差一点，出去待会儿" }, style = MaterialTheme.typography.bodyMedium, color = Ink, fontSize = 14.sp, lineHeight = 20.sp)
+                                    Text("已晒 ${state.effectiveMinutes} 分钟 · IU 只是 600 这个日参考值的换算，不是血检", style = MaterialTheme.typography.bodySmall, color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
+                                }
                                 val durationRatio = state.effectiveDaylightSeconds.toFloat() / (state.goalMinutes.coerceAtLeast(1) * 60f)
                                 val weatherIsFreshNow = ForecastUvPolicy.isWeatherFresh(state.weatherAt, System.currentTimeMillis())
                                 val currentUvi = if (weatherIsFreshNow) state.uvi else null
@@ -1084,6 +1106,8 @@ private fun FormulaDetails() {
     Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("有效分钟 = 采样按照度分档加权累积：<250 lux 记 0，250–999 lux 记 0.5（未校准占位，待 Galaxy Watch 7 真机标定），≥1000 lux 记全额；单次最多记一个采样间隔（≤900 秒）。", style = MaterialTheme.typography.bodySmall, fontSize = 13.sp, lineHeight = 18.sp, color = Ink)
         Text("预报 UV（Open-Meteo 逐小时预报插值到现在，每 6 小时自动刷新，手动拉新快照）只做防晒上下文，永不参与累积计算。", style = MaterialTheme.typography.bodySmall, fontSize = 13.sp, lineHeight = 18.sp, color = Ink)
+        Text("维D估算 = 有效日光占比 × 预报 UV 权重（UV<1 取 0.5，<3 取 0.8，<6 取 1.0，<8 取 1.25，≥8 取 1.5，缺失取 1.0），百分比可超过 100 仅供乐趣，进度条视觉封顶 100%。IU 估算 = 600 × 百分比 / 100，只是把 600 这个日参考值套出来的数，不是血检结果。", style = MaterialTheme.typography.bodySmall, fontSize = 13.sp, lineHeight = 18.sp, color = Ink)
+        Text("估算假设：标准肤色、前臂和脸部裸露、无遮挡无玻璃、天气预报准。真实情况受肤色、年龄、衣物、阴凉和云层影响很大，血里多少必须抽血才知道，本功能仅供乐趣参考、非医学建议。", style = MaterialTheme.typography.bodySmall, fontSize = 13.sp, lineHeight = 18.sp, color = Ink)
         Text("双模式：昼夜节律默认 45 分钟（晨间光照与白天节奏参考）、近视防控默认 100 分钟（户外时间与近视防控方向预设，不只限于儿童），均为产品预设（非医学标准）。", style = MaterialTheme.typography.bodySmall, fontSize = 13.sp, lineHeight = 18.sp, color = Ink)
         Text("来源：CIE 209（UVI 定义）、Brown et al. 2022、Open-Meteo 文档。", style = MaterialTheme.typography.bodySmall, fontSize = 13.sp, lineHeight = 18.sp, color = Muted)
     }

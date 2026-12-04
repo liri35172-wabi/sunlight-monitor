@@ -111,6 +111,49 @@ object EffectiveDaylight {
 }
 
 /**
+ * Playful reference estimate for vitamin D, NOT a measurement and NOT a medical dose.
+ * Model (same function used by mobile, watch and widget):
+ * percent = effectiveMinutes / goalMinutes * forecastUvWeight * 100
+ * forecastUvi is a forecast, never a wrist measurement. The weight tiers reuse the
+ * retained product approximation; exposed skin, clothing, glass, sunscreen, skin type,
+ * age, shade and clouds are all assumed standard and can shift the real amount a lot.
+ * Percent is intentionally uncapped (serial fun, e.g. 513%) while visuals cap the
+ * fill at 100%. IU shown in UI is only 600 * percent / 100, a conversion of a
+ * 600 daily reference value, not a lab result.
+ */
+object VitaminDEstimate {
+    fun forecastUvWeight(forecastUvi: Double?): Float = when {
+        forecastUvi == null || forecastUvi.isNaN() -> 1.0f
+        forecastUvi < 1.0 -> 0.5f
+        forecastUvi < 3.0 -> 0.8f
+        forecastUvi < 6.0 -> 1.0f
+        forecastUvi < 8.0 -> 1.25f
+        else -> 1.5f
+    }
+
+    fun estimatedVitaminDPercent(effectiveMinutes: Int, goalMinutes: Int, forecastUvi: Double?): Int {
+        if (effectiveMinutes <= 0) return 0
+        val base = effectiveMinutes.toFloat() / goalMinutes.coerceAtLeast(1).toFloat()
+        val raw = base * forecastUvWeight(forecastUvi) * 100f
+        if (!raw.isFinite()) return 0
+        return raw.roundToInt().coerceIn(0, 9999)
+    }
+
+    fun estimatedIu(effectiveMinutes: Int, goalMinutes: Int, forecastUvi: Double?): Int {
+        val pct = estimatedVitaminDPercent(effectiveMinutes, goalMinutes, forecastUvi)
+        return (600f * pct / 100f).roundToInt().coerceAtLeast(0)
+    }
+
+    fun jarFillFraction(percent: Int): Float = (percent / 100f).coerceIn(0f, 1f)
+
+    fun titleFor(percent: Int, durationRatio: Float): String = when {
+        percent >= 200 || durationRatio >= 2f -> "别晒过头"
+        percent >= 100 -> "维D满格"
+        else -> "还差一点"
+    }
+}
+
+/**
  * O1 locked: dual mode, switchable. Presets are explicit PRODUCT CHOICES, not science.
  * Display labels are use-based (昼夜节律/近视防控), not people labels. Stored values
  * stay ADULT/CHILD so existing installs and sync keep working unchanged; only `label` changed.
@@ -280,6 +323,8 @@ data class SunState(
     val effectiveMinutes: Int get() = EffectiveDaylight.effectiveMinutes(effectiveDaylightSeconds)
     val brightMinutes: Int get() = EffectiveDaylight.brightMinutes(brightSeconds)
     val effectivePercent: Int get() = EffectiveDaylight.effectiveDaylightPercent(effectiveDaylightSeconds, goalMinutes)
+    val vitaminDEstimatePercent: Int get() = VitaminDEstimate.estimatedVitaminDPercent(effectiveMinutes, goalMinutes, uvi)
+    val vitaminDEstimateIu: Int get() = VitaminDEstimate.estimatedIu(effectiveMinutes, goalMinutes, uvi)
 }
 
 /**

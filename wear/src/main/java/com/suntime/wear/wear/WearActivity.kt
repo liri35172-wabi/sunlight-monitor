@@ -14,6 +14,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
@@ -48,6 +54,8 @@ private val WatchMorningGreen = Color(0xFF00A862)
 private val WatchSunAmber = WatchMorningGreen
 private val WatchSunOrange = WatchMorningGreen
 private val WatchSunGreen = WatchMorningGreen
+private val WatchWarmYellow = Color(0xFFFFC94D)
+private val WatchJarOutline = Color(0xFF3A4A44)
 private val WatchCardColor = Color(0xFF141A16)
 private val WatchCardOutline = Color(0xFF2A2A2A)
 private val WatchMuted = Color(0xFFB8C4C0)
@@ -90,6 +98,54 @@ private fun WatchFullButton(text: String, enabled: Boolean = true, onClick: () -
     }
 }
 
+
+
+@Composable
+private fun VitaminJar(fill: Float, percent: Int) {
+    val warm = WatchWarmYellow
+    Canvas(Modifier.size(width = 116.dp, height = 156.dp)) {
+        val jarW = size.width
+        val jarH = size.height
+        val corner = 20.dp.toPx()
+        val liquidH = (jarH * fill.coerceIn(0f, 1f))
+        val jarPath = Path().apply {
+            addRoundRect(RoundRect(androidx.compose.ui.geometry.Rect(0f, 0f, jarW, jarH), CornerRadius(corner)))
+        }
+        // glass background
+        drawPath(jarPath, color = Color(0xFF101613))
+        if (liquidH > 1f) {
+            val top = jarH - liquidH
+            val inset = 3.dp.toPx()
+            // liquid: rectangle inset from jar sides so the rounded outline stays visible; bottom corners rounded via jarPath stroke drawn later
+            val liquidPath = Path().apply {
+                moveTo(inset, top)
+                lineTo(jarW - inset, top)
+                lineTo(jarW - inset, jarH - corner)
+                quadraticBezierTo(jarW - inset, jarH - inset, jarW - inset - corner * 0.6f, jarH - inset)
+                lineTo(inset + corner * 0.6f, jarH - inset)
+                quadraticBezierTo(inset, jarH - inset, inset, jarH - corner)
+                close()
+            }
+            drawPath(
+                liquidPath,
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color(0xFF35D98A), Color(0xFF00A862)),
+                    startY = top,
+                    endY = jarH
+                )
+            )
+            // sunny bubbles / light dots in the liquid
+            drawCircle(warm.copy(alpha = 0.85f), radius = 5.dp.toPx(), center = androidx.compose.ui.geometry.Offset(jarW * 0.32f, top + liquidH * 0.28f))
+            drawCircle(Color.White.copy(alpha = 0.75f), radius = 3.dp.toPx(), center = androidx.compose.ui.geometry.Offset(jarW * 0.62f, top + liquidH * 0.52f))
+            drawCircle(warm.copy(alpha = 0.55f), radius = 4.dp.toPx(), center = androidx.compose.ui.geometry.Offset(jarW * 0.48f, top + liquidH * 0.74f))
+            // surface glow
+            drawLine(warm.copy(alpha = 0.8f), androidx.compose.ui.geometry.Offset(inset + 6.dp.toPx(), top), androidx.compose.ui.geometry.Offset(jarW - inset - 6.dp.toPx(), top), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+        }
+        drawPath(jarPath, color = WatchJarOutline, style = Stroke(2.dp.toPx()))
+        // lid shine
+        drawLine(Color.White.copy(alpha = 0.35f), androidx.compose.ui.geometry.Offset(jarW * 0.2f, 8.dp.toPx()), androidx.compose.ui.geometry.Offset(jarW * 0.42f, 8.dp.toPx()), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+    }
+}
 
 class WearActivity : ComponentActivity() {
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -158,6 +214,16 @@ class WearActivity : ComponentActivity() {
                         val effectiveMin = state.effectiveDaylightSeconds / 60
                         val progress = (state.effectiveDaylightSeconds / 60f / state.goalMinutes.coerceAtLeast(1)).coerceIn(0f, 1f)
                         val reached = progress >= 1f
+                        val pagerState = rememberPagerState(pageCount = { 2 })
+                        val pagerScope = rememberCoroutineScope()
+                        // Forecast UV for the shared Vit D estimate: only when weather is fresh, else null (weight 1.0)
+                        val wearUvi = if (ForecastUvPolicy.isWeatherFresh(state.weatherAt, System.currentTimeMillis())) state.uvi else null
+                        val vitaminDPercent = VitaminDEstimate.estimatedVitaminDPercent(state.effectiveMinutes, state.goalMinutes, wearUvi)
+                        val vitaminDIu = VitaminDEstimate.estimatedIu(state.effectiveMinutes, state.goalMinutes, wearUvi)
+                        val vitaminDFill = VitaminDEstimate.jarFillFraction(vitaminDPercent)
+                        val vitaminDTitle = VitaminDEstimate.titleFor(vitaminDPercent, progress)
+                        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { pageIndex ->
+                        if (pageIndex == 0) {
                         Column(
                             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 30.dp, vertical = 16.dp),
                             verticalArrangement = Arrangement.Center,
@@ -212,8 +278,25 @@ class WearActivity : ComponentActivity() {
                                     }
                                 }) { Text(if (isSampling) "正在测…" else "立即检测") }
                                 if (sampleMessage.isNotBlank()) Text(sampleMessage, color = WatchMuted, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+                                OutlinedButton(onClick = { pagerScope.launch { pagerState.animateScrollToPage(1) } }) { Text("维D估算罐") }
                                 OutlinedButton(onClick = { showSettings = true }) { Text("设置") }
                             }
+                        }
+                        } else {
+                            Column(
+                                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 30.dp, vertical = 16.dp),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(vitaminDTitle, color = WatchWhite, style = MaterialTheme.typography.titleLarge.copy(fontSize = 26.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), textAlign = TextAlign.Center)
+                                VitaminJar(fill = vitaminDFill, percent = vitaminDPercent)
+                                Text("$vitaminDPercent%", color = WatchWhite, style = MaterialTheme.typography.titleLarge.copy(fontSize = 28.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), textAlign = TextAlign.Center)
+                                Text("≈$vitaminDIu IU 维D估算（估）", color = WatchWarmYellow, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                                Text("已晒 $effectiveMin 分钟 · 参考估算", color = WatchMuted, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+                                Text("左右滑动切换 · 罐满 100% 停住，数字继续往上走", color = WatchMutedDark, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+                                OutlinedButton(onClick = { pagerScope.launch { pagerState.animateScrollToPage(0) } }) { Text("回今日页") }
+                            }
+                        }
                         }
                     } else {
                         Column(

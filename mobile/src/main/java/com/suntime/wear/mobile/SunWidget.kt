@@ -10,6 +10,7 @@ import androidx.glance.layout.padding
 import androidx.glance.text.Text
 import androidx.compose.ui.unit.dp
 import com.suntime.wear.shared.EffectiveDaylight
+import com.suntime.wear.shared.VitaminDEstimate
 import com.suntime.wear.shared.SunlightStore
 
 class SunProgressWidget : GlanceAppWidget() {
@@ -22,6 +23,7 @@ class SunProgressWidget : GlanceAppWidget() {
             Text("有效日光 $effectiveMin / ${s.goalMinutes} 分钟")
             Text("$percent% · ${s.latestLux.toInt()} lx")
             Text("强光 ${s.brightSeconds / 60} 分钟")
+            Text("维D估算 ${VitaminDEstimate.estimatedVitaminDPercent(s.effectiveMinutes, s.goalMinutes, s.uvi)}%（估）")
         } }
     }
 }
