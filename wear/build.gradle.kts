@@ -30,7 +30,7 @@ android {
     namespace = "com.suntime.wear.wear"; compileSdk = 35
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
-    defaultConfig { applicationId = "com.suntime.wear"; minSdk = 30; targetSdk = 35; versionCode = 2; versionName = "0.1.1" }
+    defaultConfig { applicationId = "com.suntime.wear"; minSdk = 30; targetSdk = 35; versionCode = 3; versionName = "0.1.2" }
     buildFeatures { compose = true }
 }
 dependencies {

@@ -86,6 +86,9 @@ import com.google.android.gms.common.GoogleApiAvailability
 import kotlinx.coroutines.channels.Channel
 import com.suntime.wear.shared.*
 import kotlin.math.roundToInt
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.PI
 import java.net.URL
 import java.time.LocalDate
 import java.text.SimpleDateFormat
@@ -467,32 +470,79 @@ class MainActivity : ComponentActivity() {
                                                 Text(state.modeLabel, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp), color = MorningGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                             }
                                         }
-                                        Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
+                                        Box(Modifier.fillMaxWidth().height(224.dp), contentAlignment = Alignment.Center) {
                                             Canvas(Modifier.fillMaxSize()) {
-                                                drawCircle(Color(0x1400A862), radius = size.minDimension * 0.92f, center = Offset(size.width * 0.92f, size.height * 0.18f))
-                                                drawCircle(Color(0x1F00A862), radius = size.minDimension * 0.62f, center = Offset(size.width * 0.88f, size.height * 0.22f))
-                                                drawCircle(Color(0x1400A862), radius = 90f, center = Offset(size.width * 0.08f, size.height * 0.88f))
+                                                // soft halo blobs (same hue, breathing background)
+                                                drawCircle(Color(0x1A00A862), radius = size.minDimension * 0.95f, center = Offset(size.width * 0.93f, size.height * 0.16f))
+                                                drawCircle(Color(0x2600A862), radius = size.minDimension * 0.58f, center = Offset(size.width * 0.88f, size.height * 0.20f))
+                                                drawCircle(Color(0x1400A862), radius = 100f, center = Offset(size.width * 0.06f, size.height * 0.90f))
+                                                // sun trajectory: dashed upper arc across the card, sunrise to sunset
+                                                val sunInset = 4.dp.toPx()
+                                                drawArc(
+                                                    Color(0xFF9ED8BC), 180f, 180f, false,
+                                                    topLeft = Offset(sunInset, sunInset),
+                                                    size = Size(size.width - sunInset * 2, size.height - sunInset * 2),
+                                                    style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
+                                                )
+                                                // horizon ticks at both ends of the sun path
+                                                drawCircle(Color(0xFF9ED8BC), radius = 4.dp.toPx(), center = Offset(sunInset + 2.5.dp.toPx(), size.height / 2))
+                                                drawCircle(Color(0xFF9ED8BC), radius = 4.dp.toPx(), center = Offset(size.width - sunInset - 2.5.dp.toPx(), size.height / 2))
                                             }
-                                            Box(Modifier.size(178.dp), contentAlignment = Alignment.Center) {
+                                            Box(Modifier.size(192.dp), contentAlignment = Alignment.Center) {
                                                 Canvas(Modifier.fillMaxSize()) {
-                                                    val stroke = 20.dp.toPx()
-                                                    val inset = stroke / 2
-                                                    drawArc(Track, -90f, 360f, false,
-                                                        topLeft = Offset(inset, inset),
-                                                        size = Size(size.width - stroke, size.height - stroke),
-                                                        style = Stroke(stroke, cap = StrokeCap.Round))
+                                                    val c = center
+                                                    val r = size.minDimension / 2f
+                                                    // soft sun disc behind the number
+                                                    drawCircle(Color(0xFFE6F5EC), radius = r - 2.dp.toPx(), center = c)
+                                                    drawCircle(Color.White.copy(alpha = 0.55f), radius = r - 18.dp.toPx(), center = c)
+                                                    // outer glow + thin track + progress: layered, not one thick donut
+                                                    val glowStroke = 16.dp.toPx()
+                                                    val trackStroke = 10.dp.toPx()
+                                                    val glowInset = glowStroke / 2 + 2.dp.toPx()
+                                                    val trackInset = 14.dp.toPx() + trackStroke / 2
+                                                    drawArc(Color(0x2400A862), -90f, 360f, false,
+                                                        topLeft = Offset(glowInset, glowInset),
+                                                        size = Size(size.width - glowInset * 2, size.height - glowInset * 2),
+                                                        style = Stroke(glowStroke, cap = StrokeCap.Round))
+                                                    drawArc(Color(0xFFE0EFE6), -90f, 360f, false,
+                                                        topLeft = Offset(trackInset, trackInset),
+                                                        size = Size(size.width - trackInset * 2, size.height - trackInset * 2),
+                                                        style = Stroke(trackStroke, cap = StrokeCap.Round))
                                                     if (animatedProgress > 0f) drawArc(MorningGreen, -90f, 360f * animatedProgress, false,
-                                                        topLeft = Offset(inset, inset),
-                                                        size = Size(size.width - stroke, size.height - stroke),
-                                                        style = Stroke(stroke, cap = StrokeCap.Round))
-                                                }
-                                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                    Row(verticalAlignment = Alignment.Bottom) {
-                                                        Text("$effectiveMin", style = MaterialTheme.typography.headlineLarge, color = Ink, fontSize = 52.sp, fontWeight = FontWeight.ExtraBold)
-                                                        Text(" 分钟", style = MaterialTheme.typography.titleMedium, color = Ink, fontWeight = FontWeight.Medium, modifier = Modifier.padding(bottom = 8.dp))
+                                                        topLeft = Offset(trackInset, trackInset),
+                                                        size = Size(size.width - trackInset * 2, size.height - trackInset * 2),
+                                                        style = Stroke(trackStroke, cap = StrokeCap.Round))
+                                                    // tick marks around the disc
+                                                    val tickR1 = r - 26.dp.toPx()
+                                                    val tickR2 = r - 20.dp.toPx()
+                                                    for (i in 0 until 12) {
+                                                        val a = i * 30.0 * PI / 180.0
+                                                        drawLine(
+                                                            Color(0x9900A862),
+                                                            Offset(c.x + (tickR1 * cos(a)).toFloat(), c.y + (tickR1 * sin(a)).toFloat()),
+                                                            Offset(c.x + (tickR2 * cos(a)).toFloat(), c.y + (tickR2 * sin(a)).toFloat()),
+                                                            strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round
+                                                        )
                                                     }
-                                                    Text("目标 ${state.goalMinutes} 分钟", style = MaterialTheme.typography.bodySmall, fontSize = 13.sp, color = Ink)
-                                                    Text(if (effectivePercent >= 100) "已完成 100%" else "已完成 $effectivePercent%", style = MaterialTheme.typography.labelSmall, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (reached) MorningGreen else Muted)
+                                                    // sun dot at the progress head
+                                                    if (animatedProgress > 0f) {
+                                                        val ang = (-90.0 + 360.0 * animatedProgress) * PI / 180.0
+                                                        val rr = (size.minDimension / 2f - trackInset)
+                                                        val dot = Offset(c.x + (rr * cos(ang)).toFloat(), c.y + (rr * sin(ang)).toFloat())
+                                                        drawCircle(Color(0x3300A862), radius = 15.dp.toPx(), center = dot)
+                                                        drawCircle(MorningGreen, radius = 8.dp.toPx(), center = dot)
+                                                        drawCircle(Color.White, radius = 3.dp.toPx(), center = dot)
+                                                    }
+                                                }
+                                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                    Row(verticalAlignment = Alignment.Bottom) {
+                                                        Text("$effectiveMin", style = MaterialTheme.typography.headlineLarge, color = Ink, fontSize = 56.sp, fontWeight = FontWeight.ExtraBold)
+                                                        Text(" 分钟", style = MaterialTheme.typography.titleMedium, color = Ink, fontWeight = FontWeight.Medium, modifier = Modifier.padding(bottom = 9.dp))
+                                                    }
+                                                    Text("目标 ${state.goalMinutes} 分钟", style = MaterialTheme.typography.bodySmall, fontSize = 13.sp, color = Ink, fontWeight = FontWeight.SemiBold)
+                                                    Surface(shape = RoundedCornerShape(12.dp), color = GreenTint) {
+                                                        Text(if (effectivePercent >= 100) "已完成 100%" else "已完成 $effectivePercent%", modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MorningGreen)
+                                                    }
                                                 }
                                             }
                                         }
