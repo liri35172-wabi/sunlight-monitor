@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.geometry.CornerRadius
@@ -106,7 +104,8 @@ private fun VitaminJar(fill: Float, percent: Int) {
     Canvas(Modifier.size(width = 116.dp, height = 156.dp)) {
         val jarW = size.width
         val jarH = size.height
-        val corner = 20.dp.toPx()
+        if (jarW <= 0f || jarH <= 0f) return@Canvas
+        val corner = minOf(20.dp.toPx(), minOf(jarW, jarH) / 2f)
         val liquidH = (jarH * fill.coerceIn(0f, 1f))
         val jarPath = Path().apply {
             addRoundRect(RoundRect(androidx.compose.ui.geometry.Rect(0f, 0f, jarW, jarH), CornerRadius(corner)))
@@ -203,8 +202,10 @@ class WearActivity : ComponentActivity() {
             }
 
             var showSettings by remember { mutableStateOf(false) }
+            var showJar by remember { mutableStateOf(false) }
             var expandedCloud by remember { mutableStateOf(false) }
             BackHandler(enabled = showSettings) { showSettings = false }
+            BackHandler(enabled = showJar && !showSettings) { showJar = false }
             MaterialTheme(colorScheme = WatchSunColorScheme) {
                 Box(
                     Modifier.fillMaxSize()
@@ -214,16 +215,13 @@ class WearActivity : ComponentActivity() {
                         val effectiveMin = state.effectiveDaylightSeconds / 60
                         val progress = (state.effectiveDaylightSeconds / 60f / state.goalMinutes.coerceAtLeast(1)).coerceIn(0f, 1f)
                         val reached = progress >= 1f
-                        val pagerState = rememberPagerState(pageCount = { 2 })
-                        val pagerScope = rememberCoroutineScope()
                         // Forecast UV for the shared Vit D estimate: only when weather is fresh, else null (weight 1.0)
                         val wearUvi = if (ForecastUvPolicy.isWeatherFresh(state.weatherAt, System.currentTimeMillis())) state.uvi else null
                         val vitaminDPercent = VitaminDEstimate.estimatedVitaminDPercent(state.effectiveMinutes, state.goalMinutes, wearUvi)
                         val vitaminDIu = VitaminDEstimate.estimatedIu(state.effectiveMinutes, state.goalMinutes, wearUvi)
                         val vitaminDFill = VitaminDEstimate.jarFillFraction(vitaminDPercent)
                         val vitaminDTitle = VitaminDEstimate.titleFor(vitaminDPercent, progress)
-                        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { pageIndex ->
-                        if (pageIndex == 0) {
+                        if (!showJar) {
                         Column(
                             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 30.dp, vertical = 16.dp),
                             verticalArrangement = Arrangement.Center,
@@ -278,14 +276,14 @@ class WearActivity : ComponentActivity() {
                                     }
                                 }) { Text(if (isSampling) "正在测…" else "立即检测") }
                                 if (sampleMessage.isNotBlank()) Text(sampleMessage, color = WatchMuted, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
-                                OutlinedButton(onClick = { pagerScope.launch { pagerState.animateScrollToPage(1) } }) { Text("维D估算罐") }
+                                OutlinedButton(onClick = { showJar = true }) { Text("维D估算罐") }
                                 OutlinedButton(onClick = { showSettings = true }) { Text("设置") }
                             }
                         }
                         } else {
                             Column(
                                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 30.dp, vertical = 16.dp),
-                                verticalArrangement = Arrangement.Center,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Text(vitaminDTitle, color = WatchWhite, style = MaterialTheme.typography.titleLarge.copy(fontSize = 26.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), textAlign = TextAlign.Center)
@@ -293,10 +291,9 @@ class WearActivity : ComponentActivity() {
                                 Text("$vitaminDPercent%", color = WatchWhite, style = MaterialTheme.typography.titleLarge.copy(fontSize = 28.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), textAlign = TextAlign.Center)
                                 Text("≈$vitaminDIu IU 维D估算（估）", color = WatchWarmYellow, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
                                 Text("已晒 $effectiveMin 分钟 · 参考估算", color = WatchMuted, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
-                                Text("左右滑动切换 · 罐满 100% 停住，数字继续往上走", color = WatchMutedDark, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
-                                OutlinedButton(onClick = { pagerScope.launch { pagerState.animateScrollToPage(0) } }) { Text("回今日页") }
+                                Text("罐满 100% 停住，数字继续往上走", color = WatchMutedDark, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+                                OutlinedButton(onClick = { showJar = false }) { Text("回今日页") }
                             }
-                        }
                         }
                     } else {
                         Column(
