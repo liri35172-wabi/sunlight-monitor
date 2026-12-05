@@ -40,6 +40,8 @@ import androidx.wear.compose.material3.OutlinedButton
 import androidx.compose.runtime.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.suntime.wear.shared.*
@@ -156,18 +158,49 @@ class WearActivity : ComponentActivity() {
         if (android.os.Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
-        HighFreqSampleScheduler.reconcile(this)
-        GoalReminderWorker.scheduleNext(this)
+        // Do NOT run Store.read / WorkManager / Alarm scheduling synchronously here:
+        // setContent must publish the first frame before any WorkManager init (Room DB)
+        // or Store IO runs, otherwise the system splash (Launcher icon page) never clears
+        // and the watch exits on ANR/crash. Scheduling now runs on Dispatchers.IO after
+        // the first frame (see below).
         setContent {
-            var state by remember { mutableStateOf(SunlightStore.read(this)) }
-            var cloudUrl by remember { mutableStateOf(CloudSyncClient.configuredBaseUrl(this) ?: "") }
+            // Async initial load: produceState reads the Store ONCE on Dispatchers.IO
+            // after the first frame. Placeholder SunState() needs no IO, so Compose can
+            // draw immediately; the single snapshot replaces it when IO finishes.
+            val initialState = produceState(initialValue = SunState(), Unit) {
+                value = runCatching {
+                    withContext(Dispatchers.IO) { SunlightStore.read(this@WearActivity) }
+                }.getOrDefault(SunState())
+            }
+            var state by remember { mutableStateOf(SunState()) }
+            LaunchedEffect(initialState.value) { state = initialState.value }
+            var cloudUrl by remember { mutableStateOf("") }
             var cloudToken by remember { mutableStateOf("") }
-            var cloudMessage by remember { mutableStateOf(if (CloudSyncClient.isConfigured(this)) "存好了" else "还没配云同步") }
+            var cloudMessage by remember { mutableStateOf("还没配云同步") }
             var syncMessage by remember { mutableStateOf("") }
             var isSampling by remember { mutableStateOf(false) }
             var sampleMessage by remember { mutableStateOf("") }
-            var sampleLog by remember { mutableStateOf(SamplingDebugLog.read(this)) }
             val scope = rememberCoroutineScope()
+            // Cloud prefs once on IO (no second Store read; sampling log now comes
+            // from state.samplingLogs of the single snapshot above).
+            LaunchedEffect(Unit) {
+                runCatching {
+                    val url = withContext(Dispatchers.IO) { CloudSyncClient.configuredBaseUrl(this@WearActivity) }
+                    cloudUrl = url ?: ""
+                    val configured = withContext(Dispatchers.IO) { CloudSyncClient.isConfigured(this@WearActivity) }
+                    cloudMessage = if (configured) "存好了" else "还没配云同步"
+                }
+            }
+            // Background scheduling after the first frame; runCatching so WorkManager
+            // init failures never crash launch.
+            LaunchedEffect(Unit) {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        runCatching { HighFreqSampleScheduler.reconcile(this@WearActivity) }
+                        runCatching { GoalReminderWorker.scheduleNext(this@WearActivity) }
+                    }
+                }
+            }
             fun updateSampling(interval: Int, wake: Boolean = state.screenOffWakeEnabled) {
                 state = SunlightStore.update(this@WearActivity) { it.copy(
                     samplingIntervalMinutes = interval,
@@ -176,30 +209,28 @@ class WearActivity : ComponentActivity() {
                 SunlightSyncRouter.publish(this@WearActivity, state, StateSource.WATCH)
                 HighFreqSampleScheduler.reconcile(this@WearActivity)
             }
+            // Prefs listener: IO only. Tile/Complication/Goal IPC removed here —
+            // SunlightViewRefreshReceiver (ACTION_STATE_UPDATED broadcast) already covers
+            // TileService/Complication/GoalReminder scheduling, so doing it on the main
+            // thread here only blocked the first frame. Any apply() write now reloads
+            // state on Dispatchers.IO and reconciles the sampling schedule off main.
             DisposableEffect(Unit) {
                 val prefs = getSharedPreferences("sunlight_state", MODE_PRIVATE)
                 val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-                    state = SunlightStore.read(this@WearActivity)
-                    if (key == "sampling_interval_minutes" || key == "screen_off_wake" || key == "sunrise" || key == "sunset") {
-                        HighFreqSampleScheduler.reconcile(this@WearActivity)
+                    scope.launch(Dispatchers.IO) {
+                        val next = runCatching { SunlightStore.read(this@WearActivity) }.getOrNull() ?: return@launch
+                        if (key == "sampling_interval_minutes" || key == "screen_off_wake" || key == "sunrise" || key == "sunset") {
+                            runCatching { HighFreqSampleScheduler.reconcile(this@WearActivity) }
+                        }
+                        withContext(Dispatchers.Main) { state = next }
                     }
-                    androidx.wear.tiles.TileService.getUpdater(applicationContext).requestUpdate(SunlightTileService::class.java)
-                    androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester.create(
-                        applicationContext, android.content.ComponentName(applicationContext, SunlightComplicationService::class.java)
-                    ).requestUpdateAll()
-                    GoalReminderWorker.scheduleNext(applicationContext)
                 }
                 prefs.registerOnSharedPreferenceChangeListener(listener)
                 onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
             }
-            DisposableEffect(Unit) {
-                val prefs = getSharedPreferences(SamplingDebugLog.PREFERENCES, MODE_PRIVATE)
-                val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-                    sampleLog = SamplingDebugLog.read(this@WearActivity)
-                }
-                prefs.registerOnSharedPreferenceChangeListener(listener)
-                onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
-            }
+            // Sampling history in Settings now comes from state.samplingLogs (the
+            // single Store snapshot above) instead of a second SamplingDebugLog.read()
+            // -> SunlightStore.read() pass on the main thread.
 
             var showSettings by remember { mutableStateOf(false) }
             var showJar by remember { mutableStateOf(false) }
@@ -328,7 +359,7 @@ class WearActivity : ComponentActivity() {
                                 Text("默认约每 15 分钟测一次。5 分或 3 分更频繁也更耗电，省电模式可能推迟；息屏传感器可能读不到数值。", color = WatchMuted, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                             }
                             WatchSection("最近采样记录") {
-                                val latest = sampleLog.firstOrNull()
+                                val latest = state.samplingLogs.firstOrNull()
                                 Text(latest?.displayText() ?: "还没记录", color = WatchMuted, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth())
                                 Text("详细记录在手机上看", color = WatchMutedDark, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth())
                             }

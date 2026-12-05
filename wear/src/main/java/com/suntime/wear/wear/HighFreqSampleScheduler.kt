@@ -29,16 +29,22 @@ object HighFreqSampleScheduler {
 
     fun reconcile(context: Context) {
         val app = context.applicationContext
-        val interval = SunlightStore.read(app).samplingIntervalMinutes
+        // Callers must invoke this off the main thread — SunlightStore.read does
+        // SharedPreferences IO and WorkManager.getInstance() initialises Room. WearActivity
+        // now calls reconcile on Dispatchers.IO after the first frame.
+        val interval = runCatching { SunlightStore.read(app) }
+            .getOrDefault(com.suntime.wear.shared.SunState()).samplingIntervalMinutes
         if (SamplingPolicy.isHighFrequency(interval)) {
-            WorkManager.getInstance(app).cancelUniqueWork("sunlight_samples")
+            runCatching { WorkManager.getInstance(app).cancelUniqueWork("sunlight_samples") }
             scheduleNext(app)
         } else {
-            cancelAlarm(app)
-            WorkManager.getInstance(app).enqueueUniquePeriodicWork(
-                "sunlight_samples", ExistingPeriodicWorkPolicy.UPDATE,
-                PeriodicWorkRequestBuilder<LightSampleWorker>(15, TimeUnit.MINUTES).build()
-            )
+            runCatching {
+                cancelAlarm(app)
+                WorkManager.getInstance(app).enqueueUniquePeriodicWork(
+                    "sunlight_samples", ExistingPeriodicWorkPolicy.UPDATE,
+                    PeriodicWorkRequestBuilder<LightSampleWorker>(15, TimeUnit.MINUTES).build()
+                )
+            }
         }
     }
 

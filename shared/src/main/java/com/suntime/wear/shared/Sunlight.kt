@@ -13,6 +13,8 @@ import java.time.LocalTime
 import org.json.JSONArray
 import kotlin.math.roundToInt
 import org.json.JSONObject
+import java.util.concurrent.Executors
+import java.util.concurrent.ThreadFactory
 
 object SamplingPolicy {
     fun isHighFrequency(intervalMinutes: Int): Boolean = intervalMinutes == 3 || intervalMinutes == 5
@@ -417,20 +419,62 @@ object SunlightStore {
     }
     private val lock = Any()
 
+    // Cross-day rollover (writeHistory + persist + notifyViews) runs on this daemon
+    // single-thread executor so read() never does JSON/history work or broadcast IPC
+    // on the caller's (main) thread. Guarded pending state coalesces repeated reads
+    // before the background pass runs, and the pass re-checks under lock so it never
+    // overwrites a later update() that already persisted today's state.
+    private val rolloverExecutor = Executors.newSingleThreadExecutor(ThreadFactory { task ->
+        Thread(task, "SunTime-Rollover").apply { isDaemon = true }
+    })
+    @Volatile private var rolloverPendingDay: String? = null
+    @Volatile private var rolloverPendingState: SunState? = null
+
     fun read(context: Context): SunState = synchronized(lock) {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val today = LocalDate.now().toString()
         val previousDay = p.getString("day", today) ?: today
         if (previousDay != today) {
-            val history = readHistory(p)
-            if (previousDay.isNotBlank()) history[previousDay] = maxOf(history[previousDay] ?: 0L, p.getLong("seconds", 0))
-            val next = readRaw(p, today).copy(
+            // Repeated reads before the background rollover lands share one snapshot.
+            val pending = rolloverPendingState
+            if (rolloverPendingDay == today && pending != null) return@synchronized pending
+            val old = readRaw(p, today)
+            val next = old.copy(
                 day = today, sunlightSeconds = 0, sunlightAt = 0, latestLux = 0f, luxAt = 0, effectiveDaylightSeconds = 0, brightSeconds = 0, effectiveAt = 0,
                 uvi = null, sunrise = null, sunset = null, weatherAt = 0, updatedAt = System.currentTimeMillis()
             )
-            writeHistory(p, history)
-            persist(p, next)
-            notifyViews(context)
+            rolloverPendingDay = today
+            rolloverPendingState = next
+            val app = context.applicationContext
+            val prevDay = previousDay
+            val prevSeconds = p.getLong("seconds", 0)
+            // Move cross-day writeHistory+persist+notifyViews off the caller thread.
+            // persist() already uses apply(); this also moves JSON/history work and the
+            // broadcast IPC off the first-frame path. The pass re-checks under lock so a
+            // later update() that already wrote today's state is not overwritten.
+            rolloverExecutor.execute {
+                runCatching {
+                    synchronized(lock) {
+                        val pp = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                        val curDay = pp.getString("day", today) ?: today
+                        val history = readHistory(pp)
+                        if (prevDay.isNotBlank()) history[prevDay] = maxOf(history[prevDay] ?: 0L, prevSeconds)
+                        writeHistory(pp, history)
+                        if (curDay != today) {
+                            val cur = readRaw(pp, today)
+                            val newState = cur.copy(
+                                day = today, sunlightSeconds = 0, sunlightAt = 0, latestLux = 0f, luxAt = 0, effectiveDaylightSeconds = 0, brightSeconds = 0, effectiveAt = 0,
+                                uvi = null, sunrise = null, sunset = null, weatherAt = 0, updatedAt = System.currentTimeMillis()
+                            )
+                            persist(pp, newState)
+                        }
+                        notifyViews(app)
+                    }
+                }
+                rolloverPendingDay = null
+                rolloverPendingState = null
+            }
+            return@synchronized next
         }
         readRaw(p, today)
     }

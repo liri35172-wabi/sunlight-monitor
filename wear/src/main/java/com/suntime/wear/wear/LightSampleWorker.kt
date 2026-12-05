@@ -147,7 +147,9 @@ class GoalReminderWorker(context: Context, params: WorkerParameters) : Coroutine
             val request = androidx.work.OneTimeWorkRequestBuilder<GoalReminderWorker>()
                 .setInitialDelay(delay, java.util.concurrent.TimeUnit.MILLISECONDS).build()
             val key = "sunlight_goal_check_${at.toLocalDate()}"
-            androidx.work.WorkManager.getInstance(context).enqueueUniqueWork(key, androidx.work.ExistingWorkPolicy.KEEP, request)
+            // WorkManager init (Room) can block / throw on a cold main thread — never let a
+            // scheduling failure crash the caller (WearActivity now schedules on IO anyway).
+            runCatching { androidx.work.WorkManager.getInstance(context).enqueueUniqueWork(key, androidx.work.ExistingWorkPolicy.KEEP, request) }
         }
     }
 }
